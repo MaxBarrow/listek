@@ -1,0 +1,62 @@
+import './styles.css';
+import * as app from './app';
+import { backend, initBackend } from './backend';
+import { initKeyboard, run } from './commands';
+import { $ } from './dom';
+import { initEditor } from './editor';
+import { emit, settings } from './store';
+import { initChrome } from './ui/chrome';
+import { initPalette } from './ui/palette';
+import { initSidebar } from './ui/sidebar';
+
+async function start(): Promise<void> {
+  await initBackend();
+  app.applyTheme();
+  app.applyLook();
+  document.body.classList.toggle('desktop', backend.isDesktop);
+
+  initEditor($('#editor'), {
+    onChange: app.onEditorChange,
+    onCursor: () => emit('cursor'),
+    openLink: app.openLink,
+  });
+  initPalette();
+  initKeyboard();
+  initSidebar();
+  initChrome();
+
+  // Nativní menu posílá stejná ID, jaká mají příkazy.
+  void backend.setMenu(app.menuLabels());
+  backend.onMenu(run);
+  backend.onDrop((paths) => void app.openExternal(paths));
+  backend.onOpenFiles(() => void backend.takePending().then(app.openExternal));
+  backend.onCloseRequested(app.beforeQuit);
+
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', app.applyTheme);
+
+  // Odkazy v režimu čtení se neotevírají uvnitř okna aplikace.
+  $('#reader').addEventListener('click', (e) => {
+    const a = (e.target as HTMLElement).closest('a');
+    if (!a) return;
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (href) app.openLink(href);
+  });
+
+  // Výchozí kontextová nabídka prohlížeče má smysl jen tam, kde se píše.
+  document.addEventListener('contextmenu', (e) => {
+    const el = e.target as HTMLElement;
+    if (!el.closest('.cm-content, input, textarea, .prose')) e.preventDefault();
+  });
+
+  await app.restoreSession();
+  await app.openExternal(await backend.takePending());
+
+  // Ukázka v prohlížeči (bez nativní aplikace) začne s připravenou složkou.
+  if (!backend.isDesktop && !settings.root && !app.docs.length) {
+    app.setRoot('/Poznámky');
+    await app.openPath('/Poznámky/Vítejte.md');
+  }
+}
+
+void start();
