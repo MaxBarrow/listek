@@ -29,7 +29,7 @@ Na Windows a Linuxu je místo `⌘` klávesa `Ctrl`.
 
 ## Stažení
 
-Po každé změně v repozitáři sestaví GitHub aplikaci sám: záložka **Actions** → poslední běh **Build** → dole **Artifacts** → `Listek-macOS` (obsahuje `.dmg` pro Apple Silicon i Intel).
+Po každé změně v repozitáři sestaví GitHub aplikaci sám: záložka **Actions** → poslední běh **Build** → dole **Artifacts** → `Listek-macOS` (obsahuje `.dmg` pro Macy s Apple Silicon; buildy pro Intel, Windows a Linux jdou zapnout v `.github/workflows/build.yml`).
 
 Aplikace není podepsaná vývojářským certifikátem Apple, takže ji macOS napoprvé odmítne otevřít. Stačí jednou:
 
