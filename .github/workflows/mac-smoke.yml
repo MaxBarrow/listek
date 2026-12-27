@@ -1,0 +1,47 @@
+name: Mac smoke test
+
+# Spustí sestavenou aplikaci na macOS a ověří, že po startu nezamrzne.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['debug/**']
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Sestavení
+        run: npx tauri build --bundles app
+      - name: Spuštění a diagnostika
+        run: |
+          APP=src-tauri/target/release/bundle/macos/Listek.app
+          ls -la "$APP/Contents/MacOS"
+          mkdir -p out
+          open -n "$APP"
+          sleep 25
+          echo "=== procesy"; pgrep -il listek || echo "PROCES NEBĚŽÍ"
+          PID=$(pgrep -i listek | head -1 || true)
+          if [ -n "$PID" ]; then
+            sample "$PID" 5 -file out/sample.txt || true
+            echo "=== sample (hlavní vlákno)"; head -150 out/sample.txt || true
+          fi
+          screencapture -x out/screen.png || true
+          echo "=== crash reporty"; ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null || true
+          cp ~/Library/Logs/DiagnosticReports/*isk* out/ 2>/dev/null || true
+          echo "=== log"; log show --last 2m --predicate 'process == "listek"' --style compact 2>/dev/null | tail -80 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-smoke
+          path: out
