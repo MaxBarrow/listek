@@ -26,20 +26,30 @@ jobs:
       - name: Spuštění a diagnostika
         run: |
           APP=src-tauri/target/release/bundle/macos/Listek.app
-          ls -la "$APP/Contents/MacOS"
           mkdir -p out
+          defaults write -g AppleLanguages -array cs-CZ
+          defaults write -g AppleLocale cs_CZ
+          cat > windows.swift <<'SWIFT'
+          import CoreGraphics
+          import Foundation
+          let list = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as! [[String: Any]]
+          for w in list {
+            let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+            if owner.lowercased().contains("listek") {
+              print("WINDOW", owner, w[kCGWindowName as String] ?? "-", "onscreen:", w[kCGWindowIsOnscreen as String] ?? false,
+                    "layer:", w[kCGWindowLayer as String] ?? "-", "alpha:", w[kCGWindowAlpha as String] ?? "-", w[kCGWindowBounds as String] ?? "-")
+            }
+          }
+          SWIFT
           open -n "$APP"
           sleep 25
           echo "=== procesy"; pgrep -il listek || echo "PROCES NEBĚŽÍ"
-          PID=$(pgrep -i listek | head -1 || true)
-          if [ -n "$PID" ]; then
-            sample "$PID" 5 -file out/sample.txt || true
-            echo "=== sample (hlavní vlákno)"; head -150 out/sample.txt || true
-          fi
+          echo "=== okna"; swift windows.swift || true
+          echo "=== frontmost"; osascript -e 'tell application "System Events" to get name of first process whose frontmost is true' || true
           screencapture -x out/screen.png || true
-          echo "=== crash reporty"; ls -la ~/Library/Logs/DiagnosticReports/ 2>/dev/null || true
-          cp ~/Library/Logs/DiagnosticReports/*isk* out/ 2>/dev/null || true
-          echo "=== log"; log show --last 2m --predicate 'process == "listek"' --style compact 2>/dev/null | tail -80 || true
+          sips -Z 900 -s format jpeg -s formatOptions 45 out/screen.png --out out/small.jpg >/dev/null || true
+          echo "=== JPEG-BEGIN"; base64 -i out/small.jpg | tr -d '\n'; echo; echo "=== JPEG-END"
+          echo "=== webkit data"; ls ~/Library/WebKit/cz.listek.editor 2>/dev/null | head; ls ~/Library/Application\ Support/cz.listek.editor 2>/dev/null | head
       - uses: actions/upload-artifact@v4
         if: always()
         with:
