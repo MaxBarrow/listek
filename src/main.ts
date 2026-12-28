@@ -4,6 +4,7 @@ import { backend, initBackend } from './backend';
 import { initKeyboard, run } from './commands';
 import { $ } from './dom';
 import { initEditor } from './editor';
+import { setImageResolver } from './livePreview';
 import { emit, settings } from './store';
 import { initChrome } from './ui/chrome';
 import { initPalette } from './ui/palette';
@@ -19,6 +20,12 @@ async function start(): Promise<void> {
     onChange: app.onEditorChange,
     onCursor: () => emit('cursor'),
     openLink: app.openLink,
+    pasteImage: (file) => void app.insertImageFile(file),
+  });
+  setImageResolver((url) => app.imageUrl(url));
+  window.addEventListener('listek-open-link', (e) => {
+    const href = (e as CustomEvent<string | null>).detail;
+    if (href) app.openLink(href);
   });
   initPalette();
   initKeyboard();

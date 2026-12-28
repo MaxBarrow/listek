@@ -1,6 +1,7 @@
 import { isolateHistory } from '@codemirror/commands';
 import { EditorSelection, type ChangeSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
+import { editTableAt } from './livePreview';
 
 /** Obalí výběr značkou (např. ** pro tučné); podruhé ji zase odebere. */
 export function toggleWrap(view: EditorView, mark: string): boolean {
@@ -164,11 +165,18 @@ export function insertCodeBlock(view: EditorView): boolean {
 
 export const insertHr = (view: EditorView) => insertBlock(view, '---');
 
-export function insertTable(view: EditorView, head: string, cell: string): boolean {
+export function insertTable(view: EditorView, head: string, cell: string, live = false): boolean {
   const h = `| ${head} 1 | ${head} 2 | ${head} 3 |`;
   const sep = h.replace(/[^|]/g, '-').replace(/\|-/g, '| ').replace(/-\|/g, ' |');
   const row = h.replace(new RegExp(`${head} \\d`, 'g'), (m) => cell.padEnd(m.length));
-  return insertBlock(view, [h, sep, row, row].join('\n'), [2, 2 + head.length + 2]);
+  if (!live) return insertBlock(view, [h, sep, row, row].join('\n'), [2, 2 + head.length + 2]);
+  // V živém náhledu se tabulka rovnou vykreslí s prázdnými buňkami a otevře se první z nich k psaní.
+  const blank = h.replace(/[^|]/g, ' ');
+  const text = [h, sep, blank, blank].join('\n');
+  insertBlock(view, text);
+  const end = view.state.selection.main.head;
+  editTableAt(view, end - 1 - text.length, 0, 0);
+  return true;
 }
 
 const URL_RE = /^(https?:\/\/|mailto:)\S+$/i;

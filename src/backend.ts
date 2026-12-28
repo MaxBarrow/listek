@@ -23,6 +23,7 @@ export interface Backend {
   isDesktop: boolean;
   pickFolder(start?: string | null): Promise<string | null>;
   pickFiles(start?: string | null): Promise<string[]>;
+  pickImages(start?: string | null): Promise<string[]>;
   pickSave(defaultPath: string, filters: SaveFilter[]): Promise<string | null>;
   readDir(path: string): Promise<Entry[]>;
   readFile(path: string): Promise<FileData>;
@@ -33,6 +34,10 @@ export interface Backend {
   createDir(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   trash(path: string): Promise<void>;
+  writeBase64(path: string, data: string): Promise<void>;
+  copyFile(from: string, to: string): Promise<void>;
+  /** Adresa, pod kterou okno aplikace zobrazí soubor z disku (obrázky). */
+  fileUrl(path: string): string;
   reveal(path: string): Promise<void>;
   openUrl(url: string): Promise<void>;
   listFiles(root: string): Promise<string[]>;
@@ -46,10 +51,12 @@ export interface Backend {
   onCloseRequested(cb: () => Promise<boolean>): void;
 }
 
+export const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'heic', 'tiff'];
+
 const inTauri = '__TAURI_INTERNALS__' in window;
 
 async function tauriBackend(): Promise<Backend> {
-  const { invoke } = await import('@tauri-apps/api/core');
+  const { invoke, convertFileSrc } = await import('@tauri-apps/api/core');
   const { listen } = await import('@tauri-apps/api/event');
   const { getCurrentWindow } = await import('@tauri-apps/api/window');
   const { getCurrentWebview } = await import('@tauri-apps/api/webview');
@@ -74,6 +81,15 @@ async function tauriBackend(): Promise<Backend> {
       if (!r) return [];
       return Array.isArray(r) ? r : [r];
     },
+    async pickImages(start) {
+      const r = await dialog.open({
+        multiple: true,
+        defaultPath: start ?? undefined,
+        filters: [{ name: 'Images', extensions: IMAGE_EXT }],
+      });
+      if (!r) return [];
+      return Array.isArray(r) ? r : [r];
+    },
     async pickSave(defaultPath, filters) {
       return (await dialog.save({ defaultPath, filters })) ?? null;
     },
@@ -86,6 +102,9 @@ async function tauriBackend(): Promise<Backend> {
     createDir: (path) => invoke('create_dir', { path }),
     rename: (from, to) => invoke('rename_path', { from, to }),
     trash: (path) => invoke('trash_path', { path }),
+    writeBase64: (path, data) => invoke('write_base64', { path, data }),
+    copyFile: (from, to) => invoke('copy_file', { from, to }),
+    fileUrl: (path) => convertFileSrc(path),
     reveal: (path) => invoke('reveal', { path }),
     openUrl: (url) => invoke('open_url', { url }),
     listFiles: (root) => invoke('list_files', { root }),
@@ -167,6 +186,9 @@ function memoryBackend(): Backend {
         input.click();
       });
     },
+    async pickImages() {
+      return [];
+    },
     async pickSave(defaultPath) {
       const name = window.prompt('Název souboru', basename(defaultPath));
       if (!name) return null;
@@ -227,6 +249,18 @@ function memoryBackend(): Backend {
       for (const f of Object.keys(files)) if (isInside(f, path)) delete files[f];
       persist();
     },
+    async writeBase64(path, data) {
+      if (files[path]) throw 'exists';
+      const type = /\.svg$/i.test(path) ? 'image/svg+xml' : 'image/' + (path.split('.').pop() ?? 'png');
+      files[path] = { content: `data:${type};base64,${data}`, mtime: Date.now() };
+      persist();
+    },
+    async copyFile(from, to) {
+      if (files[to]) throw 'exists';
+      files[to] = { ...files[from] };
+      persist();
+    },
+    fileUrl: (path) => files[path]?.content ?? path,
     async reveal() {},
     async openUrl(url) {
       window.open(url, '_blank', 'noopener');

@@ -2,7 +2,23 @@ import { syntaxTree } from '@codemirror/language';
 import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { t } from './i18n';
 import { renderInline } from './render';
+import {
+  type Align,
+  cellToSource,
+  deleteCol,
+  deleteRow,
+  getCell,
+  insertCol,
+  insertRow,
+  parseTable,
+  serializeTable,
+  setAlign,
+  setCell,
+  type Table,
+} from './table';
+import { popupMenu } from './ui/dialogs';
 
 /**
  * Živý náhled: Markdown se formátuje přímo v editoru. Značky (#, **, [ ]…)
@@ -152,6 +168,22 @@ function build(view: EditorView): DecorationSet {
             return;
           }
 
+          case 'Image': {
+            const url = node.getChild('URL');
+            if (!url) return;
+            const src = resolveImage(state.sliceDoc(url.from, url.to));
+            if (!src) return;
+            const marks = node.getChildren('LinkMark');
+            const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '';
+            if (touches(ref.from, ref.to)) {
+              // Při úpravách zůstává zápis viditelný a obrázek se ukáže pod ním.
+              out.push(Decoration.widget({ widget: new ImageWidget(src, alt, true), side: 1 }).range(ref.to));
+            } else {
+              out.push(Decoration.replace({ widget: new ImageWidget(src, alt, false) }).range(ref.from, ref.to));
+            }
+            return false;
+          }
+
           case 'Blockquote': {
             eachLine(ref.from, ref.to, (pos) => addLine(pos, 'cm-lp-quote'));
             return;
@@ -254,38 +286,6 @@ const plugin = ViewPlugin.fromClass(
 
 // ───────────────────────── tabulky ─────────────────────────
 
-interface Cell {
-  text: string;
-  /** Pozice začátku obsahu buňky v řádku zdroje. */
-  offset: number;
-}
-
-/** Rozdělí řádek tabulky na buňky; `\|` a svislítka uvnitř `kódu` buňky nedělí. */
-function splitRow(line: string): Cell[] {
-  const cells: Cell[] = [];
-  let start = 0;
-  let inCode = false;
-  const push = (end: number) => {
-    const raw = line.slice(start, end);
-    const lead = raw.length - raw.trimStart().length;
-    cells.push({ text: raw.trim().replace(/\\\|/g, '|'), offset: start + lead });
-  };
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i];
-    if (ch === '\\') i++;
-    else if (ch === '`') inCode = !inCode;
-    else if (ch === '|' && !inCode) {
-      push(i);
-      start = i + 1;
-    }
-  }
-  push(line.length);
-  // Okrajová svislítka netvoří buňky.
-  if (cells.length && line.trimStart().startsWith('|')) cells.shift();
-  if (cells.length && /\|\s*$/.test(line) && cells[cells.length - 1].text === '') cells.pop();
-  return cells;
-}
-
 function tableRange(state: EditorState, node: SyntaxNode): { from: number; to: number; active: boolean } {
   const from = state.doc.lineAt(node.from).from;
   const to = state.doc.lineAt(node.to).to;
@@ -293,6 +293,35 @@ function tableRange(state: EditorState, node: SyntaxNode): { from: number; to: n
   return { from, to, active };
 }
 
+type TableElement = HTMLElement & { editCell?: (r: number, c: number) => void };
+
+/** Rozepsaná buňka tabulky; uložení dokumentu ji má nejdřív zapsat do textu. */
+let commitActiveCell: (() => void) | null = null;
+export function commitTableEdit(): void {
+  commitActiveCell?.();
+}
+
+/**
+ * Začne upravovat buňku tabulky, která ve zdroji začíná na pozici `pos`.
+ * Běží hned (editor už má po změně nový DOM), aby fokus nestihl spadnout do textu pod tabulkou.
+ */
+export function editTableAt(view: EditorView, pos: number, r: number, c: number): void {
+  const attempt = () => {
+    for (const el of Array.from(view.contentDOM.querySelectorAll('.cm-lp-tablewrap')) as TableElement[]) {
+      if (view.posAtDOM(el) === pos) {
+        el.editCell?.(r, c);
+        return true;
+      }
+    }
+    return false;
+  };
+  if (!attempt()) requestAnimationFrame(attempt);
+}
+
+/**
+ * Vykreslená tabulka, kterou jde upravovat přímo: klepnutí do buňky ji otevře k psaní,
+ * Tab a Enter přecházejí mezi buňkami, pravé tlačítko nabízí řádky, sloupce a zarovnání.
+ */
 class TableWidget extends WidgetType {
   constructor(readonly source: string) {
     super();
@@ -301,42 +330,220 @@ class TableWidget extends WidgetType {
     return other.source === this.source;
   }
   toDOM(view: EditorView) {
-    const lines = this.source.split('\n');
-    const align = splitRow(lines[1] ?? '').map((c) => {
-      const left = c.text.startsWith(':');
-      const right = c.text.endsWith(':');
-      return left && right ? 'center' : right ? 'right' : left ? 'left' : '';
-    });
-    const wrap = document.createElement('div');
+    const source = this.source;
+    const model = parseTable(source);
+    const cols = model.head.length;
+    const lastRow = model.rows.length;
+    const wrap = document.createElement('div') as TableElement;
     wrap.className = 'cm-lp-tablewrap';
-    const table = wrap.appendChild(document.createElement('table'));
-    const columns = splitRow(lines[0]).length;
+    const box = wrap.appendChild(document.createElement('div'));
+    box.className = 'cm-lp-tablebox';
+    const table = box.appendChild(document.createElement('table'));
+    const cells: HTMLElement[][] = [];
+    let editing: { r: number; c: number; input: HTMLInputElement } | null = null;
 
-    lines.forEach((line, lineIndex) => {
-      if (lineIndex === 1) return;
+    const start = () => {
+      const from = view.posAtDOM(wrap);
+      return view.state.sliceDoc(from, from + source.length) === source ? from : -1;
+    };
+
+    /** Zapíše novou podobu tabulky do dokumentu a případně pokračuje úpravou další buňky. */
+    const apply = (next: Table, focus?: [number, number]) => {
+      const from = start();
+      if (from < 0) return;
+      const text = serializeTable(next);
+      editing = null;
+      commitActiveCell = null;
+      if (text !== source) {
+        view.dispatch({ changes: { from, to: from + source.length, insert: text }, userEvent: 'input.table' });
+      } else {
+        paint();
+      }
+      if (focus) editTableAt(view, from, focus[0], focus[1]);
+    };
+
+    const withEdit = (): Table =>
+      editing ? setCell(model, editing.r, editing.c, cellToSource(editing.input.value)) : model;
+
+    const commit = (focus?: [number, number]) => {
+      let next = withEdit();
+      if (focus && focus[0] > lastRow) next = insertRow(next, lastRow + 1);
+      apply(next, focus);
+    };
+
+    const cancel = () => {
+      editing = null;
+      commitActiveCell = null;
+      paint();
+      view.focus();
+    };
+
+    const paintCell = (r: number, c: number) => {
+      const cell = cells[r][c];
+      cell.classList.remove('editing');
+      cell.innerHTML = renderInline(getCell(model, r, c));
+    };
+    const paint = () => cells.forEach((row, r) => row.forEach((_, c) => paintCell(r, c)));
+
+    const edit = (r: number, c: number) => {
+      const cell = cells[r]?.[c];
+      if (!cell) return;
+      const input = document.createElement('input');
+      input.className = 'cm-lp-cellinput';
+      input.spellcheck = false;
+      input.value = getCell(model, r, c);
+      const fit = () => (input.size = Math.max(3, input.value.length + 1));
+      fit();
+      cell.classList.add('editing');
+      cell.replaceChildren(input);
+      editing = { r, c, input };
+      commitActiveCell = () => commit();
+      input.oninput = fit;
+      input.onblur = () => {
+        if (editing?.input === input) commit();
+      };
+      input.onkeydown = (e) => {
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        const go = (nr: number, nc: number) => {
+          e.preventDefault();
+          commit([nr, nc]);
+        };
+        if (e.key === 'Tab' && !e.shiftKey) c + 1 < cols ? go(r, c + 1) : go(r + 1, 0);
+        else if (e.key === 'Tab') c > 0 ? go(r, c - 1) : r > 0 ? go(r - 1, cols - 1) : e.preventDefault();
+        else if (e.key === 'Enter' || e.key === 'ArrowDown') go(r + 1, c);
+        else if (e.key === 'ArrowUp' && r > 0) go(r - 1, c);
+        else if (e.key === 'Escape') {
+          e.preventDefault();
+          cancel();
+        } else return;
+        e.stopPropagation();
+      };
+      input.focus();
+      input.select();
+    };
+    wrap.editCell = edit;
+
+    const menu = (r: number, c: number, e: MouseEvent) => {
+      e.preventDefault();
+      const base = withEdit();
+      const align = (a: Align) => ({
+        label: t('tbl.align_' + (a || 'none')),
+        checked: model.align[c] === a,
+        run: () => apply(setAlign(base, c, a)),
+      });
+      popupMenu(
+        [
+          ...(r > 0 ? [{ label: t('tbl.row_above'), run: () => apply(insertRow(base, r), [r, c]) }] : []),
+          { label: t('tbl.row_below'), run: () => apply(insertRow(base, r + 1), [r + 1, c]) },
+          { label: t('tbl.col_left'), run: () => apply(insertCol(base, c), [r, c]) },
+          { label: t('tbl.col_right'), run: () => apply(insertCol(base, c + 1), [r, c + 1]) },
+          {},
+          align('left'),
+          align('center'),
+          align('right'),
+          align(''),
+          {},
+          ...(r > 0 ? [{ label: t('tbl.del_row'), danger: true, run: () => apply(deleteRow(base, r)) }] : []),
+          ...(cols > 1 ? [{ label: t('tbl.del_col'), danger: true, run: () => apply(deleteCol(base, c)) }] : []),
+          {
+            label: t('tbl.del_table'),
+            danger: true,
+            run: () => {
+              const from = start();
+              if (from < 0) return;
+              const to = Math.min(view.state.doc.length, from + source.length + 1);
+              view.dispatch({ changes: { from, to }, selection: { anchor: from }, userEvent: 'delete.table' });
+              view.focus();
+            },
+          },
+        ],
+        { x: e.clientX, y: e.clientY },
+      );
+    };
+
+    for (let r = 0; r <= lastRow; r++) {
       const section =
-        lineIndex === 0
+        r === 0
           ? table.appendChild(document.createElement('thead'))
           : (table.tBodies[0] ?? table.appendChild(document.createElement('tbody')));
       const tr = section.appendChild(document.createElement('tr'));
-      const cells = splitRow(line);
-      for (let c = 0; c < columns; c++) {
-        const cell = tr.appendChild(document.createElement(lineIndex === 0 ? 'th' : 'td'));
-        if (align[c]) cell.style.textAlign = align[c];
-        const data = cells[c];
-        cell.innerHTML = data ? renderInline(data.text) : '';
-        // Klepnutí na buňku přepne tabulku do úprav s kurzorem právě v té buňce.
+      cells.push([]);
+      for (let c = 0; c < cols; c++) {
+        const cell = tr.appendChild(document.createElement(r === 0 ? 'th' : 'td'));
+        if (model.align[c]) cell.style.textAlign = model.align[c];
+        cells[r].push(cell);
         cell.onmousedown = (e) => {
-          if ((e.target as HTMLElement).closest('a') && (e.metaKey || e.ctrlKey)) return;
+          if (e.button !== 0 || (editing && editing.r === r && editing.c === c)) return;
+          const link = (e.target as HTMLElement).closest('a');
           e.preventDefault();
-          const start = view.posAtDOM(wrap);
-          const srcLine = view.state.doc.line(view.state.doc.lineAt(start).number + lineIndex);
-          const at = data ? Math.min(data.offset + data.text.length, srcLine.length) : srcLine.length;
-          view.dispatch({ selection: { anchor: srcLine.from + at }, scrollIntoView: true });
-          view.focus();
+          if (link && (e.metaKey || e.ctrlKey)) {
+            window.dispatchEvent(new CustomEvent('listek-open-link', { detail: link.getAttribute('href') }));
+          } else if (editing) commit([r, c]);
+          else edit(r, c);
         };
+        cell.oncontextmenu = (e) => menu(r, c, e);
       }
-    });
+    }
+    paint();
+
+    const button = (cls: string, title: string, run: () => void) => {
+      const el = box.appendChild(document.createElement('button'));
+      el.className = cls;
+      el.title = title;
+      el.textContent = '+';
+      el.onmousedown = (e) => {
+        e.preventDefault();
+        run();
+      };
+    };
+    button('cm-lp-addrow', t('tbl.add_row'), () => apply(insertRow(withEdit(), lastRow + 1), [lastRow + 1, 0]));
+    button('cm-lp-addcol', t('tbl.add_col'), () => apply(insertCol(withEdit(), cols), [0, cols]));
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+// ───────────────────────── obrázky ─────────────────────────
+
+/** Převod adresy obrázku z Markdownu na adresu, kterou umí okno zobrazit (nastavuje aplikace). */
+let resolveImage: (url: string) => string | null = (url) => url;
+export function setImageResolver(fn: (url: string) => string | null): void {
+  resolveImage = fn;
+}
+
+class ImageWidget extends WidgetType {
+  constructor(
+    readonly src: string,
+    readonly alt: string,
+    readonly below: boolean,
+  ) {
+    super();
+  }
+  eq(other: ImageWidget) {
+    return other.src === this.src && other.alt === this.alt && other.below === this.below;
+  }
+  toDOM(view: EditorView) {
+    const wrap = document.createElement('span');
+    wrap.className = 'cm-lp-imgwrap' + (this.below ? ' below' : '');
+    const img = wrap.appendChild(document.createElement('img'));
+    img.className = 'cm-lp-img';
+    img.alt = this.alt;
+    img.title = this.alt;
+    img.draggable = false;
+    img.onerror = () => {
+      wrap.classList.add('missing');
+      wrap.textContent = this.alt || t('img.missing');
+    };
+    img.src = this.src;
+    // Klepnutí na obrázek ukáže jeho zápis v Markdownu.
+    wrap.onmousedown = (e) => {
+      if (this.below) return;
+      e.preventDefault();
+      view.dispatch({ selection: { anchor: view.posAtDOM(wrap) + 2 } });
+      view.focus();
+    };
     return wrap;
   }
   ignoreEvent() {

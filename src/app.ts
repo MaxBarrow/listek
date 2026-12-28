@@ -1,9 +1,11 @@
 import type { EditorState, Text } from '@codemirror/state';
-import { backend, errText } from './backend';
+import { backend, errText, IMAGE_EXT } from './backend';
 import { $, debounce } from './dom';
 import { gotoLine, makeState, refreshView, syncState, view } from './editor';
+import { commitTableEdit } from './livePreview';
+import { insertText } from './mdCommands';
 import { applyLang, lang, t } from './i18n';
-import { basename, dirname, extname, isInside, join, type Kind, kindOf, stem, suggestName } from './paths';
+import { basename, dirname, extname, isAbsolute, isInside, join, type Kind, kindOf, resolvePath, stem, suggestName } from './paths';
 import { exportHtml, renderMarkdown, renderPlain } from './render';
 import { emit, type Mode, pushRecent, saveSettings, type SessionTab, settings } from './store';
 import { confirmDialog, modal, toast } from './ui/dialogs';
@@ -69,6 +71,7 @@ export function applyView(): void {
   if (reading && doc) {
     const article = $('#reader .prose');
     article.innerHTML = renderMarkdown(docText(doc).toString());
+    localizeImages(article);
     $('#reader').scrollTop = 0;
   }
   backend.setTitle(doc ? `${displayName(doc)} — Lístek` : 'Lístek');
@@ -237,6 +240,7 @@ export function setRoot(path: string | null): void {
 export async function openExternal(paths: string[]): Promise<void> {
   for (const p of paths) {
     if (await backend.isDir(p)) setRoot(p);
+    else if (IMAGE_EXT.includes(extname(p))) await insertImageFromPath(p);
     else await openPath(p);
   }
 }
@@ -245,6 +249,8 @@ export async function openExternal(paths: string[]): Promise<void> {
 
 export async function save(doc: Doc | null = activeDoc, quiet = false): Promise<boolean> {
   if (!doc) return false;
+  // Rozepsaná buňka tabulky se nejdřív zapíše do textu.
+  if (doc === activeDoc) commitTableEdit();
   if (!doc.path) return saveAs(doc);
   clearTimeout(autosaveTimers.get(doc.id));
   const text = docText(doc);
@@ -628,12 +634,117 @@ export function openLink(url: string): void {
   } catch {
     /* ponechat, jak je */
   }
-  let dir = dirname(activeDoc.path);
-  for (const part of rel.split(/[\\/]/)) {
-    if (part === '..') dir = dirname(dir);
-    else if (part && part !== '.') dir = join(dir, part);
-  }
+  const dir = resolvePath(dirname(activeDoc.path), rel);
   void openPath(dir);
+}
+
+// ───────────────────────── obrázky ─────────────────────────
+
+/** Adresa obrázku z Markdownu → adresa zobrazitelná v okně (soubory z disku jdou přes backend). */
+export function imageUrl(url: string, doc: Doc | null = activeDoc): string | null {
+  if (/^(https?:|data:|blob:|asset:)/i.test(url)) return url;
+  if (/^[a-z][a-z0-9+.-]*:/i.test(url) && !isAbsolute(url)) return null;
+  let rel = url.split('#')[0].split('?')[0];
+  try {
+    rel = decodeURIComponent(rel);
+  } catch {
+    /* ponechat, jak je */
+  }
+  if (!rel) return null;
+  if (isAbsolute(rel)) return backend.fileUrl(rel);
+  if (!doc?.path) return null;
+  return backend.fileUrl(resolvePath(dirname(doc.path), rel));
+}
+
+function localizeImages(root: HTMLElement): void {
+  root.querySelectorAll('img').forEach((img) => {
+    const src = img.getAttribute('src');
+    const local = src ? imageUrl(src) : null;
+    if (local) img.setAttribute('src', local);
+  });
+}
+
+/** Složka na obrázky vedle poznámky a volný název souboru v ní. */
+async function imageTarget(doc: Doc, base: string, ext: string): Promise<{ abs: string; rel: string } | null> {
+  if (!doc.path && !(await saveAs(doc))) return null;
+  if (!doc.path) return null;
+  const dir = join(dirname(doc.path), 'assets');
+  await backend.createDir(dir).catch(() => {});
+  const clean = base.replace(/[\\/:*?"<>|#%\s]+/g, '-').replace(/^-+|-+$/g, '') || 'obrazek';
+  for (let i = 0; i < 500; i++) {
+    const name = `${clean}${i ? '-' + (i + 1) : ''}.${ext}`;
+    const abs = join(dir, name);
+    if ((await backend.stat(abs)) == null) return { abs, rel: `assets/${name}` };
+  }
+  return null;
+}
+
+function insertImageMarkdown(rel: string, alt = ''): void {
+  if (settings.mode === 'read') setMode('live');
+  insertText(view, `![${alt}](${encodeURI(rel)})`);
+}
+
+function stamp(): string {
+  const d = new Date();
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+
+/** Obrázek ze schránky: uloží se do složky assets vedle poznámky a vloží se na něj odkaz. */
+export async function insertImageFile(file: File): Promise<void> {
+  const doc = activeDoc;
+  if (!doc || doc.kind !== 'md') return;
+  const ext = (file.type.split('/')[1] ?? 'png').replace('jpeg', 'jpg').replace('svg+xml', 'svg');
+  try {
+    const data = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = () => reject(reader.error);
+      reader.readAsDataURL(file);
+    });
+    const named = file.name && !/^image\.\w+$/i.test(file.name) ? stem(file.name) : `obrazek-${stamp()}`;
+    const target = await imageTarget(doc, named, ext);
+    if (!target || activeDoc !== doc) return;
+    await backend.writeBase64(target.abs, data);
+    insertImageMarkdown(target.rel);
+    emit('tree');
+  } catch (e) {
+    toast(t('toast.err.generic', { msg: errText(e) }), 'error');
+  }
+}
+
+/** Obrázek z disku (přetažení, výběr souboru): zkopíruje se k poznámce, pokud už u ní není. */
+export async function insertImageFromPath(path: string): Promise<void> {
+  const doc = activeDoc;
+  if (!doc || doc.kind !== 'md') {
+    toast(t('toast.image_needs_note'), 'error');
+    return;
+  }
+  try {
+    if (!doc.path && !(await saveAs(doc))) return;
+    const dir = dirname(doc.path!);
+    if (isInside(path, dir)) {
+      insertImageMarkdown(path.slice(dir.length + 1).replace(/\\/g, '/'), '');
+      return;
+    }
+    const target = await imageTarget(doc, stem(path), extname(path));
+    if (!target || activeDoc !== doc) return;
+    await backend.copyFile(path, target.abs);
+    insertImageMarkdown(target.rel);
+    emit('tree');
+  } catch (e) {
+    toast(t('toast.err.generic', { msg: errText(e) }), 'error');
+  }
+}
+
+export async function pickAndInsertImages(): Promise<void> {
+  const doc = activeDoc;
+  if (!doc || doc.kind !== 'md') return;
+  const paths = await backend.pickImages(doc.path ? dirname(doc.path) : (settings.root ?? settings.lastDir));
+  for (const p of paths) {
+    await insertImageFromPath(p);
+    if (paths.length > 1) insertText(view, '\n\n');
+  }
 }
 
 // ───────────────────────── export a tisk ─────────────────────────
@@ -665,6 +776,7 @@ export async function exportAsHtml(): Promise<void> {
 export function printDoc(): void {
   if (!activeDoc) return;
   $('#print-root').innerHTML = renderedHtml(activeDoc);
+  localizeImages($('#print-root'));
   window.print();
 }
 

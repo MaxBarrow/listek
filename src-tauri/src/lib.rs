@@ -157,6 +157,27 @@ async fn rename_path(from: String, to: String) -> Result<(), String> {
     fs::rename(&from, &to).map_err(err)
 }
 
+/// Zapíše binární soubor (např. obrázek vložený ze schránky); data přicházejí jako base64.
+#[tauri::command]
+async fn write_base64(path: String, data: String) -> Result<(), String> {
+    use base64::Engine;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data.as_bytes())
+        .map_err(err)?;
+    if Path::new(&path).exists() {
+        return Err("exists".into());
+    }
+    fs::write(&path, bytes).map_err(err)
+}
+
+#[tauri::command]
+async fn copy_file(from: String, to: String) -> Result<(), String> {
+    if Path::new(&to).exists() {
+        return Err("exists".into());
+    }
+    fs::copy(&from, &to).map(|_| ()).map_err(err)
+}
+
 #[tauri::command]
 async fn trash_path(path: String) -> Result<(), String> {
     trash::delete(&path).map_err(err)
@@ -408,6 +429,8 @@ pub fn run() {
             create_dir,
             rename_path,
             trash_path,
+            write_base64,
+            copy_file,
             reveal,
             open_url,
             list_files,

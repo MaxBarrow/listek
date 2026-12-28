@@ -18,6 +18,7 @@ export interface EditorHooks {
   onChange(state: EditorState): void;
   onCursor(): void;
   openLink(url: string): void;
+  pasteImage(file: File): void;
 }
 
 let hooks: EditorHooks;
@@ -112,10 +113,18 @@ function extensions(kind: Kind): Extension[] {
         }
         const html = e.clipboardData?.getData('text/html');
         const converted = (html && htmlToMarkdown(html)) || tsvToMarkdown(text);
-        if (!converted || converted === text.trim()) return false;
-        e.preventDefault();
-        md.pasteConverted(v, text, converted);
-        return true;
+        if (converted && converted !== text.trim()) {
+          e.preventDefault();
+          md.pasteConverted(v, text, converted);
+          return true;
+        }
+        const image = Array.from(e.clipboardData?.files ?? []).find((f) => f.type.startsWith('image/'));
+        if (image && !text) {
+          e.preventDefault();
+          hooks.pasteImage(image);
+          return true;
+        }
+        return false;
       },
     }),
   ];

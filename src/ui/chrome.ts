@@ -167,7 +167,8 @@ function renderToolbar(): void {
       btn('quote', t('tb.quote'), () => md.toggleQuote(view)),
       sep(),
       btn('codeblock', t('tb.codeblock'), () => md.insertCodeBlock(view)),
-      btn('table', t('tb.table'), () => md.insertTable(view, t('tb.table.h'), t('tb.table.c'))),
+      btn('table', t('tb.table'), () => md.insertTable(view, t('tb.table.h'), t('tb.table.c'), settings.mode === 'live')),
+      btn('image', t('tb.image'), () => void app.pickAndInsertImages()),
       btn('hr', t('tb.hr'), () => md.insertHr(view)),
     );
   }

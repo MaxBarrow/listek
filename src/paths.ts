@@ -83,3 +83,18 @@ export function suggestName(text: string, fallback: string): string {
     .trim();
   return clean || fallback;
 }
+
+export function isAbsolute(p: string): boolean {
+  return p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(p);
+}
+
+/** Cesta `rel` (i s `..`) vztažená ke složce `baseDir`; absolutní cesta zůstává. */
+export function resolvePath(baseDir: string, rel: string): string {
+  if (isAbsolute(rel)) return rel;
+  let dir = baseDir;
+  for (const part of rel.split(/[\\/]/)) {
+    if (part === '..') dir = dirname(dir);
+    else if (part && part !== '.') dir = join(dir, part);
+  }
+  return dir;
+}
