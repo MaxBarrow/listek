@@ -71,6 +71,7 @@
   "fav.remove_folder": "Remove this folder from favorites",
   "fav.up": "Move up",
   "fav.down": "Move down",
+  "img.embedded": "embedded image · {size}",
   "untitled": "Untitled",
   "kind.md": "Markdown",
   "kind.txt": "Plain text",

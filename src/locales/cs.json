@@ -71,6 +71,7 @@
   "fav.remove_folder": "Odebrat tuto složku z oblíbených",
   "fav.up": "Posunout nahoru",
   "fav.down": "Posunout dolů",
+  "img.embedded": "vložený obrázek · {size}",
   "untitled": "Bez názvu",
   "kind.md": "Markdown",
   "kind.txt": "Prostý text",

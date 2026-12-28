@@ -254,7 +254,11 @@ function renderStatus(): void {
   else if (doc.dirty) [stateText, stateClass] = [t('status.unsaved'), 'unsaved'];
   else [stateText, stateClass] = [t('status.saved'), 'saved'];
 
-  const text = app.docText(doc).toString();
+  // Vložená data obrázků (base64) se do počtu slov a znaků nepočítají.
+  const text = app
+    .docText(doc)
+    .toString()
+    .replace(/<?data:[a-z]+\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+>?/gi, '');
   const words = countWords(text);
   const sel = view.state.selection.main;
   const line = view.state.doc.lineAt(sel.head);

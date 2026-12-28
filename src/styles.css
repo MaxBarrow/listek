@@ -1206,6 +1206,13 @@ mark {
 .cm-lp-imgwrap.resizing .cm-lp-img {
   outline: 2px solid var(--accent);
 }
+.cm-lp-data {
+  padding: 1px 8px;
+  border-radius: 10px;
+  background: var(--bg-active);
+  color: var(--muted);
+  font: 12px var(--sans);
+}
 .cm-lp-imgwrap.below {
   display: block;
   margin-top: 6px;

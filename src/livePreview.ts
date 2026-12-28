@@ -170,10 +170,28 @@ function build(view: EditorView): DecorationSet {
 
           case 'Image': {
             const url = node.getChild('URL');
-            if (!url) return;
             const marks = node.getChildren('LinkMark');
             const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '';
-            image(ref.from, ref.to, state.sliceDoc(url.from, url.to), alt, null);
+            if (url) {
+              image(ref.from, ref.to, state.sliceDoc(url.from, url.to), alt, null);
+              return false;
+            }
+            // Obrázek zapsaný odkazem: ![popis][značka], cíl je jinde v dokumentu jako „[značka]: adresa“.
+            const label = node.getChild('LinkLabel');
+            const name = (label ? state.sliceDoc(label.from + 1, label.to - 1) : '') || alt;
+            const target = name ? references(doc).get(refKey(name)) : undefined;
+            if (target) image(ref.from, ref.to, target, alt, null, false);
+            return false;
+          }
+
+          // Definice odkazu s vloženými daty (obrázek z Google Dokumentů) by zabrala tisíce řádků;
+          // mimo úpravy se z ní ukazuje jen značka a velikost.
+          case 'LinkReference': {
+            const url = node.getChild('URL');
+            if (!url || url.to - url.from < 200 || lineActive(ref.from)) return false;
+            const head = state.sliceDoc(url.from, url.from + 6);
+            if (!/^<?data:/i.test(head)) return false;
+            out.push(Decoration.replace({ widget: new DataWidget(url.to - url.from) }).range(url.from, url.to));
             return false;
           }
 
@@ -233,10 +251,12 @@ function build(view: EditorView): DecorationSet {
     });
   }
 
-  function image(from: number, to: number, url: string, alt: string, width: number | null) {
+  function image(from: number, to: number, url: string, alt: string, width: number | null, resizable = true) {
     const src = resolveImage(url);
     if (!src) return;
     const source = state.sliceDoc(from, to);
+    // Bez adresy ve widgetu se nenabízí změna velikosti (u obrázků zapsaných odkazem by se přepsal jejich zápis).
+    if (!resizable) url = '';
     if (touches(from, to)) {
       // Při úpravách zůstává zápis viditelný a obrázek se ukáže pod ním.
       out.push(Decoration.widget({ widget: new ImageWidget(src, url, alt, width, source, true), side: 1 }).range(to));
@@ -529,6 +549,42 @@ export function setImageResolver(fn: (url: string) => string | null): void {
   resolveImage = fn;
 }
 
+// ───────── odkazy definované jinde v dokumentu ─────────
+
+const refKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+const refCache = new WeakMap<object, Map<string, string>>();
+
+/** Definice „[značka]: adresa“ z celého dokumentu (strom syntaxe nemusí sahat až na konec souboru). */
+function references(doc: EditorState['doc']): Map<string, string> {
+  let map = refCache.get(doc);
+  if (map) return map;
+  map = new Map();
+  for (let n = 1; n <= doc.lines; n++) {
+    const text = doc.line(n).text;
+    if (text.length < 4 || !/^ {0,3}\[/.test(text)) continue;
+    const m = /^ {0,3}\[([^\]]+)\]:\s*(?:<([^>]*)>|(\S+))/.exec(text);
+    if (m && !map.has(refKey(m[1]))) map.set(refKey(m[1]), m[2] ?? m[3]);
+  }
+  refCache.set(doc, map);
+  return map;
+}
+
+class DataWidget extends WidgetType {
+  constructor(readonly length: number) {
+    super();
+  }
+  eq(other: DataWidget) {
+    return other.length === this.length;
+  }
+  toDOM() {
+    const el = document.createElement('span');
+    el.className = 'cm-lp-data';
+    const kb = this.length * 0.75 / 1024;
+    el.textContent = t('img.embedded', { size: kb >= 1024 ? (kb / 1024).toFixed(1) + ' MB' : Math.round(kb) + ' kB' });
+    return el;
+  }
+}
+
 /** Rozebere samostatnou značku <img …>; cokoli jiného vrací null. */
 function parseImgTag(text: string): { src: string; alt: string; width: number | null } | null {
   const m = /^\s*<img\b([^<>]*?)\/?>\s*$/i.exec(text);
@@ -576,6 +632,7 @@ class ImageWidget extends WidgetType {
     };
     img.src = this.src;
     if (this.below) return wrap;
+    const resizable = !!this.url;
 
     // Klepnutí na obrázek ukáže jeho zápis v Markdownu.
     wrap.onmousedown = (e) => {
@@ -583,6 +640,8 @@ class ImageWidget extends WidgetType {
       view.dispatch({ selection: { anchor: view.posAtDOM(wrap) + 1 } });
       view.focus();
     };
+
+    if (!resizable) return wrap;
 
     const rewrite = (text: string) => {
       const from = view.posAtDOM(wrap);
