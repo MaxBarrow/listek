@@ -1,6 +1,7 @@
 {
   "_name": "English",
 
+  "app.version": "Version {v}",
   "untitled": "Untitled",
   "kind.md": "Markdown",
   "kind.txt": "Plain text",

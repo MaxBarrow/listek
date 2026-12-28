@@ -10,6 +10,7 @@ import { tags as t } from '@lezer/highlight';
 import { cmPhrases, t as tr } from './i18n';
 import { linkAt, livePreview } from './livePreview';
 import * as md from './mdCommands';
+import { htmlToMarkdown, tsvToMarkdown } from './paste';
 import type { Kind } from './paths';
 import { settings } from './store';
 
@@ -104,12 +105,17 @@ function extensions(kind: Kind): Extension[] {
       },
       paste(e, v) {
         if (kind !== 'md') return false;
-        const text = e.clipboardData?.getData('text/plain');
+        const text = e.clipboardData?.getData('text/plain') ?? '';
         if (text && md.pasteAsLink(v, text)) {
           e.preventDefault();
           return true;
         }
-        return false;
+        const html = e.clipboardData?.getData('text/html');
+        const converted = (html && htmlToMarkdown(html)) || tsvToMarkdown(text);
+        if (!converted || converted === text.trim()) return false;
+        e.preventDefault();
+        md.pasteConverted(v, text, converted);
+        return true;
       },
     }),
   ];

@@ -981,6 +981,42 @@ mark {
 .cm-lp-table-head {
   font-weight: 700;
 }
+.cm-lp-tablewrap {
+  padding: 6px 0;
+  overflow-x: auto;
+  cursor: text;
+}
+.cm-lp-tablewrap table {
+  border-collapse: collapse;
+  font-size: 0.95em;
+  line-height: 1.45;
+}
+.cm-lp-tablewrap th,
+.cm-lp-tablewrap td {
+  border: 1px solid var(--border-strong);
+  padding: 6px 12px;
+  text-align: left;
+  vertical-align: top;
+  min-width: 48px;
+}
+.cm-lp-tablewrap th {
+  background: var(--bg-bar);
+  font-weight: 650;
+  color: var(--heading);
+}
+.cm-lp-tablewrap tbody tr:hover td {
+  background: var(--bg-hover);
+}
+.cm-lp-tablewrap code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  background: var(--bg-code);
+  padding: 0.1em 0.3em;
+  border-radius: 4px;
+}
+.cm-lp-tablewrap a {
+  color: var(--link);
+}
 .cm-lp-hr {
   display: inline-block;
   width: 100%;
@@ -1268,6 +1304,18 @@ mark {
   color: var(--faint);
   font-size: 12.5px;
   line-height: 1.5;
+}
+
+.version,
+.set-version {
+  margin-top: 14px;
+  color: var(--faint);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.set-version {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
 }
 
 /* ───────── stavový řádek ───────── */

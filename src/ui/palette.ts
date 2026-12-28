@@ -4,7 +4,7 @@ import { type Command, commands, commandTitle, run, uiActions } from '../command
 import { $, h, icon } from '../dom';
 import { languages, t } from '../i18n';
 import { basename, dirname, kindOf } from '../paths';
-import { emit, keyLabel, saveSettings, settings } from '../store';
+import { appVersion, emit, keyLabel, saveSettings, settings } from '../store';
 import { modal } from './dialogs';
 
 interface Item {
@@ -232,6 +232,7 @@ function openSettings(): void {
       t('set.spellcheck.sub'),
     ),
     row(t('set.toolbar'), toggle(settings.toolbar, (v) => (settings.toolbar = v))),
+    h('div.set-version', null, 'Lístek · ' + t('app.version', { v: appVersion })),
   );
 
   void modal({ title: t('set.title'), body, wide: true, buttons: [{ label: t('set.done'), value: 'ok', kind: 'primary' }] });

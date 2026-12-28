@@ -291,7 +291,14 @@ fn build_menu(app: &AppHandle, labels: &HashMap<String, String>) -> tauri::Resul
     #[cfg(target_os = "macos")]
     {
         let app_menu = Submenu::with_id(app, "m_app", "Lístek", true)?;
-        app_menu.append(&PredefinedMenuItem::about(app, Some(&t("about")), None)?)?;
+        // Stejný tvar verze jako v rozhraní: technické 0.2.0 se ukazuje jako „0.02“.
+        let version = format!("{}.{:0>2}", env!("CARGO_PKG_VERSION_MAJOR"), env!("CARGO_PKG_VERSION_MINOR"));
+        let about = tauri::menu::AboutMetadata {
+            name: Some("Lístek".into()),
+            version: Some(version),
+            ..Default::default()
+        };
+        app_menu.append(&PredefinedMenuItem::about(app, Some(&t("about")), Some(about))?)?;
         app_menu.append(&sep()?)?;
         app_menu.append(&item("settings", Some("CmdOrCtrl+,"))?)?;
         app_menu.append(&sep()?)?;

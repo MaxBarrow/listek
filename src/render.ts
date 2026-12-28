@@ -8,6 +8,11 @@ export function renderMarkdown(src: string): string {
   return DOMPurify.sanitize(mdi.render(src), { ADD_ATTR: ['target'] });
 }
 
+/** Vykreslí Markdown uvnitř jednoho řádku (tučné, odkazy, kód…), např. pro buňku tabulky. */
+export function renderInline(src: string): string {
+  return DOMPurify.sanitize(mdi.renderInline(src));
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
 }

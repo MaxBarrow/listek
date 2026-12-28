@@ -1,3 +1,4 @@
+import { isolateHistory } from '@codemirror/commands';
 import { EditorSelection, type ChangeSpec } from '@codemirror/state';
 import type { EditorView } from '@codemirror/view';
 
@@ -221,4 +222,31 @@ export function insertText(view: EditorView, text: string): boolean {
   view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: 'input' });
   view.focus();
   return true;
+}
+
+/**
+ * Vloží text převedený z formátované schránky na Markdown. Vkládá se ve dvou krocích:
+ * nejdřív prostý text, pak jeho náhrada Markdownem. Jedno „Zpět“ tak vrátí prostý text.
+ */
+export function pasteConverted(view: EditorView, plain: string, markdown: string): void {
+  const r = view.state.selection.main;
+  const line = view.state.doc.lineAt(r.from);
+  const block = /\n/.test(markdown);
+  // Víceřádkový obsah (tabulka, seznam) začíná na vlastním řádku.
+  const lead = block && view.state.sliceDoc(line.from, r.from).trim() !== '' ? '\n\n' : '';
+  const first = plain.replace(/\r\n?/g, '\n') || markdown;
+  view.dispatch({
+    changes: { from: r.from, to: r.to, insert: first },
+    selection: EditorSelection.cursor(r.from + first.length),
+    userEvent: 'input.paste',
+  });
+  if (first === markdown && !lead) return;
+  const insert = lead + markdown;
+  view.dispatch({
+    changes: { from: r.from, to: r.from + first.length, insert },
+    selection: EditorSelection.cursor(r.from + insert.length),
+    annotations: isolateHistory.of('full'),
+    scrollIntoView: true,
+    userEvent: 'input.paste',
+  });
 }

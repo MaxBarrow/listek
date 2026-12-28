@@ -1,7 +1,8 @@
 import { syntaxTree } from '@codemirror/language';
-import { type Extension, type Range } from '@codemirror/state';
+import { type EditorState, type Extension, type Range, StateField } from '@codemirror/state';
 import { Decoration, type DecorationSet, EditorView, ViewPlugin, type ViewUpdate, WidgetType } from '@codemirror/view';
 import type { SyntaxNode } from '@lezer/common';
+import { renderInline } from './render';
 
 /**
  * Živý náhled: Markdown se formátuje přímo v editoru. Značky (#, **, [ ]…)
@@ -180,8 +181,11 @@ function build(view: EditorView): DecorationSet {
           }
 
           case 'Table': {
-            eachLine(ref.from, ref.to, (pos, i) => addLine(pos, i === 0 ? 'cm-lp-table cm-lp-table-head' : 'cm-lp-table'));
-            return;
+            // Vykreslenou tabulku obstarává tableField; tady jen zdrojová podoba při úpravách.
+            if (tableRange(state, node).active) {
+              eachLine(ref.from, ref.to, (pos, i) => addLine(pos, i === 0 ? 'cm-lp-table cm-lp-table-head' : 'cm-lp-table'));
+            }
+            return false;
           }
 
           case 'HorizontalRule': {
@@ -248,6 +252,123 @@ const plugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+// ───────────────────────── tabulky ─────────────────────────
+
+interface Cell {
+  text: string;
+  /** Pozice začátku obsahu buňky v řádku zdroje. */
+  offset: number;
+}
+
+/** Rozdělí řádek tabulky na buňky; `\|` a svislítka uvnitř `kódu` buňky nedělí. */
+function splitRow(line: string): Cell[] {
+  const cells: Cell[] = [];
+  let start = 0;
+  let inCode = false;
+  const push = (end: number) => {
+    const raw = line.slice(start, end);
+    const lead = raw.length - raw.trimStart().length;
+    cells.push({ text: raw.trim().replace(/\\\|/g, '|'), offset: start + lead });
+  };
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\') i++;
+    else if (ch === '`') inCode = !inCode;
+    else if (ch === '|' && !inCode) {
+      push(i);
+      start = i + 1;
+    }
+  }
+  push(line.length);
+  // Okrajová svislítka netvoří buňky.
+  if (cells.length && line.trimStart().startsWith('|')) cells.shift();
+  if (cells.length && /\|\s*$/.test(line) && cells[cells.length - 1].text === '') cells.pop();
+  return cells;
+}
+
+function tableRange(state: EditorState, node: SyntaxNode): { from: number; to: number; active: boolean } {
+  const from = state.doc.lineAt(node.from).from;
+  const to = state.doc.lineAt(node.to).to;
+  const active = state.selection.ranges.some((r) => r.from <= to && r.to >= from);
+  return { from, to, active };
+}
+
+class TableWidget extends WidgetType {
+  constructor(readonly source: string) {
+    super();
+  }
+  eq(other: TableWidget) {
+    return other.source === this.source;
+  }
+  toDOM(view: EditorView) {
+    const lines = this.source.split('\n');
+    const align = splitRow(lines[1] ?? '').map((c) => {
+      const left = c.text.startsWith(':');
+      const right = c.text.endsWith(':');
+      return left && right ? 'center' : right ? 'right' : left ? 'left' : '';
+    });
+    const wrap = document.createElement('div');
+    wrap.className = 'cm-lp-tablewrap';
+    const table = wrap.appendChild(document.createElement('table'));
+    const columns = splitRow(lines[0]).length;
+
+    lines.forEach((line, lineIndex) => {
+      if (lineIndex === 1) return;
+      const section =
+        lineIndex === 0
+          ? table.appendChild(document.createElement('thead'))
+          : (table.tBodies[0] ?? table.appendChild(document.createElement('tbody')));
+      const tr = section.appendChild(document.createElement('tr'));
+      const cells = splitRow(line);
+      for (let c = 0; c < columns; c++) {
+        const cell = tr.appendChild(document.createElement(lineIndex === 0 ? 'th' : 'td'));
+        if (align[c]) cell.style.textAlign = align[c];
+        const data = cells[c];
+        cell.innerHTML = data ? renderInline(data.text) : '';
+        // Klepnutí na buňku přepne tabulku do úprav s kurzorem právě v té buňce.
+        cell.onmousedown = (e) => {
+          if ((e.target as HTMLElement).closest('a') && (e.metaKey || e.ctrlKey)) return;
+          e.preventDefault();
+          const start = view.posAtDOM(wrap);
+          const srcLine = view.state.doc.line(view.state.doc.lineAt(start).number + lineIndex);
+          const at = data ? Math.min(data.offset + data.text.length, srcLine.length) : srcLine.length;
+          view.dispatch({ selection: { anchor: srcLine.from + at }, scrollIntoView: true });
+          view.focus();
+        };
+      }
+    });
+    return wrap;
+  }
+  ignoreEvent() {
+    return true;
+  }
+}
+
+function buildTables(state: EditorState): DecorationSet {
+  const out: Range<Decoration>[] = [];
+  syntaxTree(state).iterate({
+    enter(ref) {
+      if (ref.name !== 'Table') return;
+      const { from, to, active } = tableRange(state, ref.node);
+      if (!active && to > from) {
+        out.push(Decoration.replace({ widget: new TableWidget(state.sliceDoc(from, to)), block: true }).range(from, to));
+      }
+      return false;
+    },
+  });
+  return Decoration.set(out, true);
+}
+
+/** Tabulky se mimo úpravy vykreslují jako skutečné tabulky (bloková náhrada vyžaduje StateField). */
+const tableField = StateField.define<DecorationSet>({
+  create: buildTables,
+  update(value, tr) {
+    if (tr.docChanged || tr.selection || syntaxTree(tr.startState) !== syntaxTree(tr.state)) return buildTables(tr.state);
+    return value;
+  },
+  provide: (f) => EditorView.decorations.from(f),
+});
+
 /** Najde adresu odkazu na dané pozici (pro otevření klepnutím). */
 export function linkAt(view: EditorView, pos: number): string | null {
   let node: SyntaxNode | null = syntaxTree(view.state).resolveInner(pos, 1);
@@ -264,5 +385,5 @@ export function linkAt(view: EditorView, pos: number): string | null {
 }
 
 export function livePreview(): Extension {
-  return [plugin];
+  return [plugin, tableField];
 }

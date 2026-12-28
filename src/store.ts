@@ -121,3 +121,11 @@ export function keyLabel(combo: string): string {
   const names: Record<string, string> = { mod: 'Ctrl', shift: 'Shift', alt: 'Alt', ctrl: 'Ctrl' };
   return [...parts.map((m) => names[m]), k].join('+');
 }
+
+declare const __APP_VERSION__: string;
+
+/** Verze pro zobrazení: technické 0.2.0 se ukazuje jako „0.02“. */
+export const appVersion = (() => {
+  const [major, minor] = __APP_VERSION__.split('.').map(Number);
+  return `${major}.${String(minor).padStart(2, '0')}`;
+})();

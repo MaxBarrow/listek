@@ -17,6 +17,8 @@ Aplikace je postavená na [Tauri](https://tauri.app) (Rust + systémový WebView
 - **Hledání ve složce** (`⇧⌘F`) napříč všemi textovými soubory, **najít a nahradit** v dokumentu (`⌘F`)
 - **Osnova** dokumentu podle nadpisů
 - Panel nástrojů a zkratky: tučně `⌘B`, kurzíva `⌘I`, odkaz `⌘K`, nadpisy `⌘1`–`⌘6`, seznamy, úkoly, citace, tabulka, blok kódu
+- **Tabulky**: v režimu Živě se vykreslují jako skutečné tabulky; klepnutím do buňky se přepnou do úprav
+- **Vkládání formátovaného textu**: obsah zkopírovaný z webu, Poznámek, Wordu nebo tabulkového editoru se při vložení převede na Markdown (nadpisy, seznamy, odkazy, tabulky); jedno `⌘Z` vrátí prostý text
 - Chytré drobnosti: pokračování seznamů po Enteru, zaškrtávání úkolů klepnutím, vložení adresy přes vybraný text z něj udělá odkaz, `⌘`+klepnutí odkaz otevře
 - **Soustředěné psaní** (`⇧⌘D`), světlý a tmavý vzhled, volba písma, velikosti a šířky textu
 - Počet slov, znaků a doba čtení ve stavovém řádku
@@ -67,6 +69,16 @@ Jen rozhraní v prohlížeči (bez nativní části, soubory se drží v paměti
 ```bash
 npm run dev
 ```
+
+## Verze
+
+Verze se zobrazuje na úvodní obrazovce, v nastavení a v okně „O aplikaci“. Začíná na 0.01 a s každým vydáním se zvyšuje o jeden krok (0.02, 0.03 …). Zvýšení ve všech souborech najednou:
+
+```bash
+npm run bump
+```
+
+Technicky je verze zapsaná jako `0.2.0`, zobrazuje se jako `0.02`.
 
 ## Struktura
 

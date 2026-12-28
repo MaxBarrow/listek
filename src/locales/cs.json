@@ -1,6 +1,7 @@
 {
   "_name": "Čeština",
 
+  "app.version": "Verze {v}",
   "untitled": "Bez názvu",
   "kind.md": "Markdown",
   "kind.txt": "Prostý text",

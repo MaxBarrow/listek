@@ -6,7 +6,7 @@ import { editorRedo, editorUndo, view } from '../editor';
 import { t } from '../i18n';
 import * as md from '../mdCommands';
 import { basename, dirname } from '../paths';
-import { keyLabel, type Mode, on, settings } from '../store';
+import { appVersion, keyLabel, type Mode, on, settings } from '../store';
 import { popupMenu } from './dialogs';
 
 const keysOf = (id: string) => {
@@ -295,6 +295,7 @@ function renderWelcome(): void {
           )
         : null,
       h('p.tip', null, t('welcome.tip', { key: keysOf('palette') })),
+      h('p.version', null, t('app.version', { v: appVersion })),
     ),
   );
 }
