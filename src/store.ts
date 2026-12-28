@@ -12,6 +12,11 @@ export interface SessionTab {
   quick?: boolean;
 }
 
+export interface Favorite {
+  path: string;
+  dir: boolean;
+}
+
 export interface Settings {
   lang: string;
   theme: Theme;
@@ -35,6 +40,9 @@ export interface Settings {
   expanded: string[];
   recentFiles: string[];
   recentFolders: string[];
+  /** Připnuté složky a soubory v postranním panelu. */
+  favorites: Favorite[];
+  favoritesOpen: boolean;
   lastDir: string | null;
   session: { tabs: SessionTab[]; active: number };
 }
@@ -62,6 +70,8 @@ const defaults: Settings = {
   expanded: [],
   recentFiles: [],
   recentFolders: [],
+  favorites: [],
+  favoritesOpen: true,
   lastDir: null,
   session: { tabs: [], active: 0 },
 };

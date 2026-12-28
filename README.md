@@ -23,6 +23,7 @@ Aplikace je postavená na [Tauri](https://tauri.app) (Rust + systémový WebView
 - **Obrázky**: zobrazují se v režimu Živě i při čtení; jdou vložit ze schránky, přetažením do okna nebo tlačítkem a uloží se do složky `assets` vedle poznámky
 - **Automatické aktualizace**: Lístek při spuštění zjistí, jestli vyšla nová verze, a nabídne její instalaci
 - **Rychlé poznámky**: po nastavení výchozí složky se nová poznámka (`⌘N`) uloží sama, pojmenovaná podle prvního řádku; přes „Uložit jako“ ji lze přesunout jinam
+- **Oblíbené**: připnuté složky a soubory nahoře v postranním panelu, dostupné jedním klepnutím
 - **Přesouvání souborů** mezi složkami přetažením v postranním panelu
 - **Historie verzí**: Lístek si drží starší podoby každého souboru a umí se k nim vrátit (Soubor → Historie verzí)
 - **Export do PDF** jedním příkazem, včetně tabulek a obrázků

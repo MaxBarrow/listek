@@ -98,6 +98,10 @@ function entryMenu(entry: Entry, e: MouseEvent): void {
     {},
   );
   if (entry.isDir) items.push({ label: t('ctx.set_root'), run: () => app.setRoot(entry.path) });
+  items.push({
+    label: t(app.isFavorite(entry.path) ? 'fav.remove' : 'fav.add'),
+    run: () => app.toggleFavorite(entry.path, entry.isDir),
+  });
   items.push(
     {
       label: t('ctx.rename'),
@@ -117,6 +121,7 @@ function entryMenu(entry: Entry, e: MouseEvent): void {
 // Přetažení položky do jiné složky. Vlastní obsluha myši místo HTML5 drag & drop,
 // které okno aplikace na některých systémech nepouští.
 let dragMoved = false;
+const FAVORITES = '\u0000favorites';
 
 function startDrag(e: MouseEvent, entry: Entry): void {
   if (e.button !== 0 || editing) return;
@@ -138,12 +143,19 @@ function startDrag(e: MouseEvent, entry: Entry): void {
     const el = document.elementFromPoint(ev.clientX, ev.clientY);
     const row = el?.closest('.tree-row.dir') as HTMLElement | null;
     const tree = el?.closest('.tree') ?? null;
+    const favs = el?.closest('.favorites') ?? null;
     targetEl?.classList.remove('drop-target');
-    target = row?.dataset.path ?? (tree ? settings.root : null);
-    targetEl = row ?? tree;
-    if (!target || target === dirname(entry.path) || isInside(target, entry.path)) {
-      target = null;
-      targetEl = null;
+    if (favs) {
+      // Puštěním nad oddílem Oblíbené se položka připne (nepřesouvá se).
+      target = app.isFavorite(entry.path) ? null : FAVORITES;
+      targetEl = target ? favs : null;
+    } else {
+      target = row?.dataset.path ?? (tree ? settings.root : null);
+      targetEl = row ?? tree;
+      if (!target || target === dirname(entry.path) || isInside(target, entry.path)) {
+        target = null;
+        targetEl = null;
+      }
     }
     targetEl?.classList.add('drop-target');
   };
@@ -156,7 +168,8 @@ function startDrag(e: MouseEvent, entry: Entry): void {
     document.body.classList.remove('dragging-entry');
     dragMoved = true;
     setTimeout(() => (dragMoved = false));
-    if (target) void app.moveEntry(entry.path, target);
+    if (target === FAVORITES) app.toggleFavorite(entry.path, entry.isDir);
+    else if (target) void app.moveEntry(entry.path, target);
   };
   window.addEventListener('mousemove', move);
   window.addEventListener('mouseup', up);
@@ -226,17 +239,82 @@ function renderEntries(dir: string, depth: number, out: HTMLElement[]): void {
   }
 }
 
+/** Oddíl Oblíbené: připnuté složky a soubory, na které se dá skočit jedním klepnutím. */
+function favoritesSection(): HTMLElement | null {
+  const list = settings.favorites;
+  if (!list.length) return null;
+  const open = settings.favoritesOpen;
+  const activePath = app.active()?.path;
+  const rows = !open
+    ? []
+    : list.map((fav, index) =>
+        h(
+          'div.tree-row.fav-row' + ((fav.dir ? fav.path === settings.root : fav.path === activePath) ? '.active' : ''),
+          {
+            style: '--depth:0',
+            title: fav.path,
+            tabIndex: 0,
+            onclick: () => (fav.dir ? app.setRoot(fav.path) : void app.openPath(fav.path)),
+            onkeydown: (e: KeyboardEvent) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                (e.currentTarget as HTMLElement).click();
+              }
+            },
+            oncontextmenu: (e: MouseEvent) => {
+              e.preventDefault();
+              popupMenu(
+                [
+                  { label: t('ctx.open'), run: () => (fav.dir ? app.setRoot(fav.path) : void app.openPath(fav.path)) },
+                  { label: t('ctx.reveal'), run: () => void backend.reveal(fav.path) },
+                  {},
+                  ...(index > 0 ? [{ label: t('fav.up'), run: () => app.moveFavorite(fav.path, -1) }] : []),
+                  ...(index < list.length - 1 ? [{ label: t('fav.down'), run: () => app.moveFavorite(fav.path, 1) }] : []),
+                  { label: t('fav.remove'), run: () => app.toggleFavorite(fav.path, fav.dir) },
+                ],
+                { x: e.clientX, y: e.clientY },
+              );
+            },
+          },
+          icon(fav.dir ? 'folder' : kindOf(fav.path) === 'md' ? 'md' : 'txt', 16),
+          h('span.tree-name', null, basename(fav.path)),
+        ),
+      );
+  return h(
+    'div.favorites',
+    null,
+    h(
+      'button.fav-head',
+      {
+        onclick: () => {
+          settings.favoritesOpen = !open;
+          saveSettings();
+          render();
+        },
+      },
+      h('span.tree-chevron' + (open ? '.open' : ''), null, icon('chevron', 11)),
+      h('span.label', null, t('fav.title')),
+    ),
+    ...rows,
+  );
+}
+
 function filesPanel(): HTMLElement {
   const root = settings.root;
   if (!root) {
     return h(
-      'div.side-empty',
+      'div.files',
       null,
-      icon('folderOpen', 34),
-      h('strong', null, t('side.empty.title')),
-      h('p', null, t('side.empty.text')),
-      h('button.btn.primary', { onclick: () => void app.openFolderDialog() }, t('side.empty.button')),
-      recentFolders(),
+      favoritesSection(),
+      h(
+        'div.side-empty',
+        null,
+        icon('folderOpen', 34),
+        h('strong', null, t('side.empty.title')),
+        h('p', null, t('side.empty.text')),
+        h('button.btn.primary', { onclick: () => void app.openFolderDialog() }, t('side.empty.button')),
+        recentFolders(),
+      ),
     );
   }
   const segs = segments(root);
@@ -256,9 +334,11 @@ function filesPanel(): HTMLElement {
   renderEntries(root, 0, rows);
   if (!rows.length) rows.push(h('div.tree-empty', { style: '--depth:0' }, t('side.folder_empty')));
 
+  const starred = app.isFavorite(root);
   return h(
     'div.files',
     null,
+    favoritesSection(),
     h(
       'div.files-head',
       null,
@@ -271,6 +351,11 @@ function filesPanel(): HTMLElement {
       h('button.icon-btn', { title: t('side.new_file'), onclick: () => startCreate(root, 'file') }, icon('filePlus')),
       h('button.icon-btn', { title: t('side.new_folder'), onclick: () => startCreate(root, 'folder') }, icon('folderPlus')),
       h('span.spacer'),
+      h(
+        'button.icon-btn.star-btn' + (starred ? '.on' : ''),
+        { title: t(starred ? 'fav.remove_folder' : 'fav.add_folder'), onclick: () => app.toggleFavorite(root, true) },
+        icon('star'),
+      ),
       h('button.icon-btn', { title: t('side.refresh'), onclick: () => void refreshTree() }, icon('refresh')),
       h('button.icon-btn', { title: t('side.open_folder'), onclick: () => void app.openFolderDialog() }, icon('folderOpen')),
     ),
@@ -507,6 +592,7 @@ export function initSidebar(): void {
     void refreshTree();
   });
   on('tree', () => void refreshTree());
+  on('favorites', render);
   on('active', render);
   on('change', outlineLater);
   on('lang', render);

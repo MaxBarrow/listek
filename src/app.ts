@@ -766,6 +766,7 @@ async function relocate(path: string, target: string): Promise<boolean> {
   if (!docs.some((d) => d.path === target)) void backend.historyMove(path, target).catch(() => {});
   settings.expanded = settings.expanded.map(remap);
   settings.recentFiles = settings.recentFiles.map(remap);
+  settings.favorites = settings.favorites.map((f) => ({ ...f, path: remap(f.path) }));
   if (settings.root && isInside(settings.root, path)) settings.root = remap(settings.root);
   if (settings.notesDir && isInside(settings.notesDir, path)) settings.notesDir = remap(settings.notesDir);
   saveSettings();
@@ -789,6 +790,28 @@ export async function moveEntry(path: string, targetDir: string): Promise<boolea
   return relocate(path, join(targetDir, basename(path)));
 }
 
+// ───────────────────────── oblíbené ─────────────────────────
+
+export const isFavorite = (path: string): boolean => settings.favorites.some((f) => f.path === path);
+
+export function toggleFavorite(path: string, dir: boolean): void {
+  if (isFavorite(path)) settings.favorites = settings.favorites.filter((f) => f.path !== path);
+  else settings.favorites.push({ path, dir });
+  settings.favoritesOpen = true;
+  saveSettings();
+  emit('favorites');
+}
+
+export function moveFavorite(path: string, delta: number): void {
+  const list = settings.favorites;
+  const i = list.findIndex((f) => f.path === path);
+  const j = i + delta;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  saveSettings();
+  emit('favorites');
+}
+
 export async function trashEntry(path: string): Promise<void> {
   const ok = await confirmDialog(t('dlg.delete.title'), t('dlg.delete.text', { name: basename(path) }), t('dlg.delete'), true);
   if (!ok) return;
@@ -801,6 +824,7 @@ export async function trashEntry(path: string): Promise<void> {
   for (const d of [...docs]) if (d.path && isInside(d.path, path)) await closeDoc(d, true);
   settings.recentFiles = settings.recentFiles.filter((p) => !isInside(p, path));
   settings.expanded = settings.expanded.filter((p) => !isInside(p, path));
+  settings.favorites = settings.favorites.filter((f) => !isInside(f.path, path));
   saveSettings();
   emit('tree');
 }
