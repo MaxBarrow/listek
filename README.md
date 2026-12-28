@@ -85,10 +85,7 @@ Technicky je verze zapsaná jako `0.2.0`, zobrazuje se jako `0.02`.
 
 ## Vydání nové verze
 
-1. `npm run bump` a commit do `main`.
-2. Tag se stejným číslem, např. `git tag v0.3.0 && git push origin v0.3.0`.
-
-GitHub sestaví aplikaci a zveřejní vydání se souborem `latest.json`. Nainstalovaný Lístek si podle něj novou verzi najde sám.
+Stačí `npm run bump` a commit do `main`. GitHub pozná, že tahle verze ještě nevyšla, sestaví aplikaci a zveřejní vydání se souborem `latest.json`. Nainstalovaný Lístek si podle něj novou verzi najde sám.
 
 Aktualizační balíčky jsou podepsané. Soukromý klíč je uložený jen v nastavení repozitáře jako secret `TAURI_SIGNING_PRIVATE_KEY`, veřejný klíč je v `src-tauri/tauri.conf.json`. Bez secretu se sestaví běžný instalátor bez podpory aktualizací. Repozitář musí být veřejný, jinak si aplikace vydání nestáhne.
 

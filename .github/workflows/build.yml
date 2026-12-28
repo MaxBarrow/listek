@@ -1,7 +1,8 @@
 name: Build
 
 # Každý push do main sestaví aplikaci a nabídne ji ke stažení jako artefakt.
-# Tag ve tvaru v1.2.3 navíc zveřejní vydání (Release), ze kterého se aplikace sama aktualizuje.
+# Když se v main objeví verze, která ještě nevyšla, běh ji navíc zveřejní jako vydání (Release),
+# ze kterého se aplikace sama aktualizuje.
 on:
   push:
     branches: [main]
@@ -14,7 +15,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Rozhodne, jestli tento běh zveřejní vydání: ano, když verze z package.json ještě vydaná není
+  # (push do main) nebo když běh spustil tag vX.Y.Z.
+  plan:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: plan
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          TAG="v$(node -p "require('./package.json').version")"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [[ "$GITHUB_REF" == refs/heads/main && -n "$KEY" ]] && ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "Verze $TAG ještě nevyšla, tento běh ji vydá."
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          else
+            echo "Bez vydání (verze $TAG už vyšla, nebo nejde o hlavní větev)."
+            echo "tag=" >> "$GITHUB_OUTPUT"
+          fi
+
   build:
+    needs: plan
     permissions:
       contents: write
     strategy:
@@ -104,9 +132,10 @@ jobs:
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: ${{ matrix.args }} ${{ steps.updater.outputs.args }}
-          # Tag vX.Y.Z vydá verzi: instalátor a soubor latest.json, podle kterého se aplikace aktualizuje.
-          tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
-          releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('Lístek {0}', github.ref_name) || '' }}
+          # Vydání: instalátor a soubor latest.json, podle kterého se aplikace aktualizuje.
+          tagName: ${{ needs.plan.outputs.tag }}
+          releaseName: ${{ needs.plan.outputs.tag && format('Lístek {0}', needs.plan.outputs.tag) || '' }}
+          releaseCommitish: ${{ github.sha }}
           releaseBody: Instalátor pro macOS je soubor .dmg níže. Nainstalovaný Lístek si novou verzi nabídne sám.
           releaseDraft: false
           prerelease: false
