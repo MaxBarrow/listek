@@ -114,6 +114,54 @@ function entryMenu(entry: Entry, e: MouseEvent): void {
   popupMenu(items, { x: e.clientX, y: e.clientY });
 }
 
+// Přetažení položky do jiné složky. Vlastní obsluha myši místo HTML5 drag & drop,
+// které okno aplikace na některých systémech nepouští.
+let dragMoved = false;
+
+function startDrag(e: MouseEvent, entry: Entry): void {
+  if (e.button !== 0 || editing) return;
+  const sx = e.clientX;
+  const sy = e.clientY;
+  let ghost: HTMLElement | null = null;
+  let target: string | null = null;
+  let targetEl: Element | null = null;
+
+  const move = (ev: MouseEvent) => {
+    if (!ghost) {
+      if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 6) return;
+      ghost = h('div.drag-ghost', null, icon(entry.isDir ? 'folder' : 'file', 14), entry.name);
+      document.body.append(ghost);
+      document.body.classList.add('dragging-entry');
+    }
+    ghost.style.left = ev.clientX + 12 + 'px';
+    ghost.style.top = ev.clientY + 10 + 'px';
+    const el = document.elementFromPoint(ev.clientX, ev.clientY);
+    const row = el?.closest('.tree-row.dir') as HTMLElement | null;
+    const tree = el?.closest('.tree') ?? null;
+    targetEl?.classList.remove('drop-target');
+    target = row?.dataset.path ?? (tree ? settings.root : null);
+    targetEl = row ?? tree;
+    if (!target || target === dirname(entry.path) || isInside(target, entry.path)) {
+      target = null;
+      targetEl = null;
+    }
+    targetEl?.classList.add('drop-target');
+  };
+  const up = () => {
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    targetEl?.classList.remove('drop-target');
+    if (!ghost) return;
+    ghost.remove();
+    document.body.classList.remove('dragging-entry');
+    dragMoved = true;
+    setTimeout(() => (dragMoved = false));
+    if (target) void app.moveEntry(entry.path, target);
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+}
+
 function renderEntries(dir: string, depth: number, out: HTMLElement[]): void {
   if (editing && 'dir' in editing && editing.dir === dir) {
     const type = editing.type;
@@ -141,7 +189,13 @@ function renderEntries(dir: string, depth: number, out: HTMLElement[]): void {
         style: `--depth:${depth}`,
         title: entry.name,
         tabIndex: 0,
-        onclick: () => (entry.isDir ? toggleDir(entry.path) : void app.openPath(entry.path)),
+        dataset: { path: entry.path },
+        onmousedown: (e: MouseEvent) => startDrag(e, entry),
+        onclick: () => {
+          if (dragMoved) return;
+          if (entry.isDir) toggleDir(entry.path);
+          else void app.openPath(entry.path);
+        },
         ondblclick: () => entry.isDir && app.setRoot(entry.path),
         oncontextmenu: (e: MouseEvent) => entryMenu(entry, e),
         onkeydown: (e: KeyboardEvent) => {

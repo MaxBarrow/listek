@@ -15,10 +15,11 @@ export interface Command {
 }
 
 // Otevírání oken, která žijí v UI modulech, si tyto moduly zaregistrují samy.
-export const uiActions: { palette: () => void; settings: () => void; checkUpdate: () => void } = {
+export const uiActions = {
   palette: () => {},
   settings: () => {},
   checkUpdate: () => {},
+  history: () => {},
 };
 
 export const commands: Command[] = [
@@ -28,6 +29,8 @@ export const commands: Command[] = [
   { id: 'open_folder', keys: 'mod+shift+o', run: () => void app.openFolderDialog() },
   { id: 'save', keys: 'mod+s', needsDoc: true, run: () => void app.save() },
   { id: 'save_as', keys: 'mod+shift+s', needsDoc: true, run: () => void app.saveAs() },
+  { id: 'history', needsDoc: true, run: () => uiActions.history() },
+  { id: 'notes_dir', run: () => void app.chooseNotesDir() },
   { id: 'close_tab', keys: 'mod+w', needsDoc: true, run: () => void app.closeDoc() },
   { id: 'palette', keys: 'mod+p', run: () => uiActions.palette() },
   {
@@ -36,6 +39,7 @@ export const commands: Command[] = [
     needsDoc: true,
     run: () => {
       if (settings.mode === 'read' && app.active()?.kind === 'md') app.setMode('live');
+      if (app.isCsv(app.active()) && settings.csvTable) app.setCsvTable(false);
       openFind();
     },
   },

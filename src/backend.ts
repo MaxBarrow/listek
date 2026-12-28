@@ -19,6 +19,12 @@ export interface SaveFilter {
   extensions: string[];
 }
 
+export interface Version {
+  /** Čas uložení verze v ms. */
+  id: number;
+  size: number;
+}
+
 export interface AppUpdate {
   /** Technická verze (např. 0.3.0). */
   version: string;
@@ -51,6 +57,10 @@ export interface Backend {
   search(root: string, query: string): Promise<Hit[]>;
   takePending(): Promise<string[]>;
   homeDir(): Promise<string | null>;
+  historyAdd(path: string, content: string): Promise<boolean>;
+  historyList(path: string): Promise<Version[]>;
+  historyGet(path: string, id: number): Promise<string>;
+  historyMove(from: string, to: string): Promise<void>;
   /** Nová verze ke stažení, nebo null. Chyba připojení se vyhazuje. */
   checkUpdate(): Promise<AppUpdate | null>;
   restart(): Promise<void>;
@@ -122,6 +132,10 @@ async function tauriBackend(): Promise<Backend> {
     search: (root, query) => invoke('search', { root, query }),
     takePending: () => invoke('take_pending'),
     homeDir: () => invoke('home_dir'),
+    historyAdd: (path, content) => invoke('history_add', { path, content }),
+    historyList: (path) => invoke('history_list', { path }),
+    historyGet: (path, id) => invoke('history_get', { path, id }),
+    historyMove: (from, to) => invoke('history_move', { from, to }),
     async checkUpdate() {
       const { check } = await import('@tauri-apps/plugin-updater');
       const update = await check();
@@ -167,6 +181,7 @@ function memoryBackend(): Backend {
   const ROOT = '/Poznámky';
   let files: Record<string, { content: string; mtime: number }> = {};
   let dirs: string[] = [];
+  const history: Record<string, { id: number; content: string }[]> = {};
 
   const persist = () => localStorage.setItem(KEY, JSON.stringify({ files, dirs }));
   try {
@@ -185,6 +200,11 @@ function memoryBackend(): Backend {
         content: '# Nápady\n\n- [ ] Vyzkoušet Lístek\n- [x] Založit složku na poznámky\n- [ ] Sepsat plán na leden\n',
         mtime: now,
       },
+      [`${ROOT}/Projekty/Rozpočet.csv`]: {
+        content: 'Položka;Částka;Poznámka\nNájem;12 000 Kč;měsíčně\nEnergie;3 500 Kč;"zálohy; plyn a elektřina"\nInternet;499 Kč;\n',
+        mtime: now,
+      },
+      [`${ROOT}/Projekty/nastavení.json`]: { content: '{\n  "jazyk": "cs",\n  "velikost": 16,\n  "tmavý": false\n}\n', mtime: now },
       [`${ROOT}/Osobní/Deník.md`]: { content: '# Deník\n\n## Neděle\n\nDnes jsem si konečně udělal pořádek v poznámkách.\n', mtime: now },
     };
     persist();
@@ -319,6 +339,27 @@ function memoryBackend(): Backend {
     },
     async homeDir() {
       return ROOT;
+    },
+    async historyAdd(path, content) {
+      const list = (history[path] ??= []);
+      if (list[0]?.content === content) return false;
+      list.unshift({ id: Date.now(), content });
+      list.length = Math.min(list.length, 60);
+      return true;
+    },
+    async historyList(path) {
+      return (history[path] ?? []).map((v) => ({ id: v.id, size: v.content.length }));
+    },
+    async historyGet(path, id) {
+      const v = (history[path] ?? []).find((x) => x.id === id);
+      if (!v) throw new Error('not-found');
+      return v.content;
+    },
+    async historyMove(from, to) {
+      if (history[from] && !history[to]) {
+        history[to] = history[from];
+        delete history[from];
+      }
     },
     async restart() {
       location.reload();

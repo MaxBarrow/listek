@@ -45,6 +45,7 @@ function renderTabs(): void {
               ...(doc.path
                 ? [
                     {},
+                    { label: t('cmd.history'), run: () => (app.activate(doc), run('history')) },
                     { label: t('ctx.reveal'), run: () => void backend.reveal(doc.path!) },
                     { label: t('ctx.copy_path'), run: () => void app.copyText(doc.path!) },
                   ]
@@ -119,7 +120,7 @@ function renderToolbar(): void {
   const doc = app.active();
   if (!doc) return void bar.replaceChildren();
   const isMd = doc.kind === 'md';
-  const reading = isMd && settings.mode === 'read';
+  const reading = app.isReading(doc);
   const mod = (k: string) => keyLabel('mod+' + k);
 
   // mousedown + preventDefault: klepnutí na nástroj nesebere editoru kurzor.
@@ -198,6 +199,21 @@ function renderToolbar(): void {
             'button' + (settings.mode === m ? '.active' : ''),
             { title: t(`mode.${m}.tip`), onmousedown: (e: MouseEvent) => e.preventDefault(), onclick: () => app.setMode(m) },
             t('mode.' + m),
+          ),
+        ),
+      ),
+    );
+  }
+  if (app.isCsv(doc)) {
+    right.push(
+      h(
+        'div.segmented',
+        { role: 'tablist', title: tip(t('cmd.cycle_mode'), keysOf('cycle_mode')) },
+        ...([true, false] as const).map((table) =>
+          h(
+            'button' + (settings.csvTable === table ? '.active' : ''),
+            { onmousedown: (e: MouseEvent) => e.preventDefault(), onclick: () => app.setCsvTable(table) },
+            t(table ? 'csv.table' : 'csv.text'),
           ),
         ),
       ),
@@ -314,6 +330,14 @@ function renderWelcome(): void {
             ),
           )
         : null,
+      settings.notesDir
+        ? null
+        : h(
+            'button.quick-hint',
+            { onclick: () => run('notes_dir') },
+            icon('folderPlus', 18),
+            h('span', null, h('strong', null, t('quick.hint.title')), h('small', null, t('quick.hint.text', { key: keysOf('new_md') }))),
+          ),
       h('p.tip', null, t('welcome.tip', { key: keysOf('palette') })),
       h('p.version', null, t('app.version', { v: appVersion })),
     ),

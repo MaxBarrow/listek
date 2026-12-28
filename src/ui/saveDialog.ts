@@ -11,7 +11,14 @@ const DEFAULT_EXT: Record<Kind, string> = { md: 'md', txt: 'txt' };
  * Okno „Uložit jako“. Přepnutí typu rovnou změní příponu v názvu, pokud je to
  * jedna z výchozích (.md / .txt); vlastní příponu napsanou uživatelem nechává být.
  */
-export async function askSavePath(init: { name: string; kind: Kind; dir: string | null; current?: string | null }): Promise<string | null> {
+export async function askSavePath(init: {
+  name: string;
+  kind: Kind;
+  dir: string | null;
+  current?: string | null;
+  /** Výchozí stav volby „přesunout“ (má smysl jen u dokumentu, který už soubor má). */
+  moveDefault?: boolean;
+}): Promise<{ path: string; move: boolean } | null> {
   const home = await backend.homeDir();
   let dir = init.dir;
   if (!dir && home) {
@@ -21,6 +28,7 @@ export async function askSavePath(init: { name: string; kind: Kind; dir: string 
   if (!dir) dir = '/';
   let name = init.name;
   let kind = init.kind;
+  let move = !!init.moveDefault;
 
   for (;;) {
     const input = h('input.input', { type: 'text', value: name, spellcheck: false }) as HTMLInputElement;
@@ -110,6 +118,14 @@ export async function askSavePath(init: { name: string; kind: Kind; dir: string 
         h('label.field', null, h('span', null, t('dlg.saveas.name')), input),
         h('div.field', null, h('span', null, t('dlg.saveas.type')), seg),
         h('div.field', null, h('span', null, t('dlg.saveas.folder')), h('div.save-folder', null, icon('folder', 16), folder, folderButton)),
+        init.current
+          ? h(
+              'label.save-move',
+              null,
+              h('input', { type: 'checkbox', checked: move, onchange: (e: Event) => (move = (e.target as HTMLInputElement).checked) }),
+              h('span', null, t('dlg.saveas.move'), h('small', null, t('dlg.saveas.move.sub'))),
+            )
+          : null,
       ),
       buttons: [
         { label: t('dlg.cancel'), value: 'cancel' },
@@ -134,6 +150,6 @@ export async function askSavePath(init: { name: string; kind: Kind; dir: string 
       const replace = await confirmDialog(t('dlg.replace.title'), t('dlg.replace.text', { name }), t('dlg.replace'), true);
       if (!replace) continue;
     }
-    return path;
+    return { path, move: move && !!init.current && path !== init.current };
   }
 }

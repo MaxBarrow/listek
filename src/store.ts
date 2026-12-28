@@ -8,6 +8,8 @@ export interface SessionTab {
   name?: string;
   kind?: Kind;
   text?: string;
+  /** Rychlá poznámka: uloží se sama do výchozí složky. */
+  quick?: boolean;
 }
 
 export interface Settings {
@@ -20,12 +22,16 @@ export interface Settings {
   spellcheck: boolean;
   toolbar: boolean;
   autoUpdate: boolean;
+  /** Soubory CSV se zobrazují jako tabulka. */
+  csvTable: boolean;
   defaultKind: Kind;
   mode: Mode;
   sidebar: boolean;
   sidebarWidth: number;
   sidePanel: 'files' | 'outline' | 'search';
   root: string | null;
+  /** Složka, kam se bez ptaní ukládají nové poznámky. */
+  notesDir: string | null;
   expanded: string[];
   recentFiles: string[];
   recentFolders: string[];
@@ -45,12 +51,14 @@ const defaults: Settings = {
   spellcheck: false,
   toolbar: true,
   autoUpdate: true,
+  csvTable: true,
   defaultKind: 'md',
   mode: 'live',
   sidebar: true,
   sidebarWidth: 264,
   sidePanel: 'files',
   root: null,
+  notesDir: null,
   expanded: [],
   recentFiles: [],
   recentFolders: [],

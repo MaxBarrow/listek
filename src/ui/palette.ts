@@ -222,6 +222,38 @@ function openSettings(): void {
       t('set.default_kind'),
       select(settings.defaultKind, [['md', t('kind.md')], ['txt', t('kind.txt')]], (v) => (settings.defaultKind = v)),
     ),
+    row(
+      t('set.notes_dir'),
+      h(
+        'div.set-folder',
+        null,
+        h('span', { title: settings.notesDir ?? '' }, settings.notesDir ? basename(settings.notesDir) : t('set.notes_dir.none')),
+        h(
+          'button.btn',
+          {
+            onclick: async () => {
+              await app.chooseNotesDir();
+              openSettings();
+            },
+          },
+          t('dlg.saveas.change'),
+        ),
+        settings.notesDir
+          ? h(
+              'button.btn',
+              {
+                title: t('set.notes_dir.clear'),
+                onclick: () => {
+                  app.setNotesDir(null);
+                  openSettings();
+                },
+              },
+              '×',
+            )
+          : null,
+      ),
+      t('set.notes_dir.sub'),
+    ),
     row(t('set.autosave'), toggle(settings.autosave, (v) => (settings.autosave = v)), t('set.autosave.sub')),
     row(
       t('set.spellcheck'),

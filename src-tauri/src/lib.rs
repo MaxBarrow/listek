@@ -249,6 +249,96 @@ async fn search(root: String, query: String) -> Vec<Hit> {
     hits
 }
 
+// ───────── historie verzí ─────────
+
+#[derive(Serialize)]
+struct Version {
+    id: f64,
+    size: u64,
+}
+
+const HISTORY_KEEP: usize = 60;
+
+/// Stabilní otisk cesty (FNV-1a), podle kterého se jmenuje složka s verzemi souboru.
+fn path_key(path: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in path.as_bytes() {
+        h ^= *b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+fn history_dir(app: &AppHandle, path: &str) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(err)?.join("history").join(path_key(path)))
+}
+
+fn history_ids(dir: &Path) -> Vec<u64> {
+    let mut ids: Vec<u64> = fs::read_dir(dir)
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .filter_map(|e| e.path().file_stem()?.to_str()?.parse::<u64>().ok())
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort_unstable();
+    ids
+}
+
+/// Uloží verzi souboru, pokud se liší od poslední uložené. Vrací, zda vznikla nová.
+#[tauri::command]
+async fn history_add(app: AppHandle, path: String, content: String) -> Result<bool, String> {
+    let dir = history_dir(&app, &path)?;
+    fs::create_dir_all(&dir).map_err(err)?;
+    let ids = history_ids(&dir);
+    if let Some(last) = ids.last() {
+        if fs::read_to_string(dir.join(format!("{last}.txt"))).ok().as_deref() == Some(content.as_str()) {
+            return Ok(false);
+        }
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(err)?
+        .as_millis() as u64;
+    fs::write(dir.join(format!("{now}.txt")), content).map_err(err)?;
+    if ids.len() + 1 > HISTORY_KEEP {
+        for old in &ids[..ids.len() + 1 - HISTORY_KEEP] {
+            let _ = fs::remove_file(dir.join(format!("{old}.txt")));
+        }
+    }
+    Ok(true)
+}
+
+#[tauri::command]
+async fn history_list(app: AppHandle, path: String) -> Result<Vec<Version>, String> {
+    let dir = history_dir(&app, &path)?;
+    Ok(history_ids(&dir)
+        .into_iter()
+        .rev()
+        .map(|id| Version {
+            id: id as f64,
+            size: fs::metadata(dir.join(format!("{id}.txt"))).map(|m| m.len()).unwrap_or(0),
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn history_get(app: AppHandle, path: String, id: f64) -> Result<String, String> {
+    let dir = history_dir(&app, &path)?;
+    fs::read_to_string(dir.join(format!("{}.txt", id as u64))).map_err(err)
+}
+
+/// Po přejmenování nebo přesunu souboru jde historie s ním.
+#[tauri::command]
+async fn history_move(app: AppHandle, from: String, to: String) -> Result<(), String> {
+    let src = history_dir(&app, &from)?;
+    let dst = history_dir(&app, &to)?;
+    if src.is_dir() && !dst.exists() {
+        fs::rename(src, dst).map_err(err)?;
+    }
+    Ok(())
+}
+
 #[tauri::command]
 fn home_dir(app: AppHandle) -> Option<String> {
     app.path().home_dir().ok().map(|p| p.to_string_lossy().to_string())
@@ -279,6 +369,7 @@ fn build_menu(app: &AppHandle, labels: &HashMap<String, String>) -> tauri::Resul
     file.append(&sep()?)?;
     file.append(&item("save", Some("CmdOrCtrl+S"))?)?;
     file.append(&item("save_as", Some("CmdOrCtrl+Shift+S"))?)?;
+    file.append(&item("history", None)?)?;
     file.append(&sep()?)?;
     file.append(&item("export_html", None)?)?;
     file.append(&item("print", Some("CmdOrCtrl+Shift+P"))?)?;
@@ -449,6 +540,10 @@ pub fn run() {
             list_files,
             search,
             home_dir,
+            history_add,
+            history_list,
+            history_get,
+            history_move,
             take_pending,
             restart_app,
             set_menu

@@ -1,12 +1,12 @@
 import type { EditorState, Text } from '@codemirror/state';
 import { backend, errText, IMAGE_EXT } from './backend';
 import { $, debounce } from './dom';
-import { gotoLine, makeState, refreshView, syncState, view } from './editor';
+import { gotoLine, languageFor, makeState, refreshView, setViewLanguage, syncState, view, withLanguage } from './editor';
 import { commitTableEdit } from './livePreview';
 import { insertText } from './mdCommands';
 import { applyLang, lang, t } from './i18n';
 import { basename, dirname, extname, isAbsolute, isInside, join, type Kind, kindOf, resolvePath, stem, suggestName } from './paths';
-import { exportHtml, renderMarkdown, renderPlain } from './render';
+import { exportHtml, highlightCodeBlocks, renderCsv, renderMarkdown, renderPlain } from './render';
 import { emit, type Mode, pushRecent, saveSettings, type SessionTab, settings } from './store';
 import { confirmDialog, modal, toast } from './ui/dialogs';
 import { askSavePath } from './ui/saveDialog';
@@ -23,6 +23,10 @@ export interface Doc {
   eol: string;
   scroll: number;
   conflictAt: number;
+  /** Rychlá poznámka: bez ptaní se uloží do výchozí složky. */
+  quick: boolean;
+  /** Kdy se naposledy uložila verze do historie. */
+  lastSnap: number;
 }
 
 export const docs: Doc[] = [];
@@ -62,17 +66,40 @@ export function applyLook(): void {
 }
 
 /** Přepne viditelné části podle aktivního dokumentu a režimu. */
+export function isCsv(doc: Doc | null): boolean {
+  return !!doc?.path && ['csv', 'tsv'].includes(extname(doc.path));
+}
+
+/** Soubory jako JSON, YAML nebo CSV se píší strojopisem; poznámky v .txt písmem dokumentu. */
+function isCodeLike(doc: Doc): boolean {
+  return doc.kind === 'txt' && !!doc.path && !['txt', 'text', ''].includes(extname(doc.path));
+}
+
+/** Dokument se právě jen prohlíží (režim Čtení u Markdownu, tabulka u CSV). */
+export function isReading(doc: Doc | null = activeDoc): boolean {
+  if (!doc) return false;
+  return doc.kind === 'md' ? settings.mode === 'read' : isCsv(doc) && settings.csvTable;
+}
+
 export function applyView(): void {
   const doc = activeDoc;
-  const reading = !!doc && doc.kind === 'md' && settings.mode === 'read';
+  const reading = isReading(doc);
   const stage = $('#stage');
   stage.dataset.view = !doc ? 'welcome' : reading ? 'reader' : 'editor';
   stage.dataset.kind = doc?.kind ?? '';
   stage.dataset.mode = doc?.kind === 'md' ? settings.mode : 'source';
+  stage.dataset.code = doc && isCodeLike(doc) ? '1' : '';
   if (reading && doc) {
     const article = $('#reader .prose');
-    article.innerHTML = renderMarkdown(docText(doc).toString());
-    localizeImages(article);
+    const text = docText(doc).toString();
+    article.classList.toggle('wide', doc.kind !== 'md');
+    if (doc.kind === 'md') {
+      article.innerHTML = renderMarkdown(text);
+      localizeImages(article);
+      void highlightCodeBlocks(article);
+    } else {
+      article.innerHTML = renderCsv(text, extname(doc.path!) === 'tsv' ? '\t' : undefined, t('csv.more'));
+    }
     $('#reader').scrollTop = 0;
   }
   backend.setTitle(doc ? `${displayName(doc)} — Lístek` : 'Lístek');
@@ -87,7 +114,19 @@ export function setMode(mode: Mode): void {
   if (mode !== 'read') view.focus();
 }
 
+export function setCsvTable(on: boolean): void {
+  settings.csvTable = on;
+  saveSettings();
+  applyView();
+  emit('mode');
+  if (!on) view.focus();
+}
+
 export function cycleMode(): void {
+  if (activeDoc && activeDoc.kind !== 'md') {
+    if (isCsv(activeDoc)) setCsvTable(!settings.csvTable);
+    return;
+  }
   const order: Mode[] = ['live', 'source', 'read'];
   setMode(order[(order.indexOf(settings.mode) + 1) % order.length]);
 }
@@ -143,6 +182,8 @@ function createDoc(path: string | null, kind: Kind, text: string, mtime: number 
     eol: text.includes('\r\n') ? '\r\n' : '\n',
     scroll: 0,
     conflictAt: 0,
+    quick: false,
+    lastSnap: 0,
   };
   docs.push(doc);
   return doc;
@@ -153,7 +194,9 @@ export function activate(doc: Doc | null): void {
     activeDoc.state = view.state;
     activeDoc.scroll = view.scrollDOM.scrollTop;
   }
+  const prev = activeDoc;
   activeDoc = doc;
+  if (prev && prev !== doc && docs.includes(prev)) void materialize(prev);
   if (doc) {
     view.setState(syncState(doc.state, doc.kind));
     const top = doc.scroll;
@@ -170,8 +213,108 @@ export function activate(doc: Doc | null): void {
 
 export function newDoc(kind: Kind = settings.defaultKind, text = ''): Doc {
   const doc = createDoc(null, kind, text, null, '');
+  doc.quick = !!settings.notesDir;
   activate(doc);
   return doc;
+}
+
+/** Zvýraznění syntaxe podle přípony (JSON, YAML, CSS, JavaScript…); načítá se, až je potřeba. */
+function applyLanguage(doc: Doc): void {
+  if (doc.kind !== 'txt' || !doc.path) return;
+  const path = doc.path;
+  void languageFor(path).then((ext) => {
+    if (!ext || !docs.includes(doc) || doc.path !== path || doc.kind !== 'txt') return;
+    if (doc === activeDoc) setViewLanguage(ext);
+    else doc.state = withLanguage(doc.state, ext);
+  });
+}
+
+// ───────────────────────── rychlé poznámky ─────────────────────────
+
+const materializing = new Set<number>();
+
+/**
+ * Rychlá poznámka dostane soubor ve výchozí složce, pojmenovaný podle prvního řádku.
+ * Děje se to samo: po dopsání prvního řádku, při přepnutí jinam nebo při uložení.
+ */
+export async function materialize(doc: Doc): Promise<boolean> {
+  const dir = settings.notesDir;
+  if (!dir || !doc.quick || doc.path || materializing.has(doc.id)) return false;
+  const text = docText(doc);
+  if (!text.sliceString(0, 400).trim()) return false;
+  materializing.add(doc.id);
+  try {
+    await backend.createDir(dir).catch(() => {});
+    const base = suggestName(text.sliceString(0, 200), t('quick.default_name'));
+    const ext = doc.kind === 'md' ? 'md' : 'txt';
+    let path = '';
+    for (let i = 0; i < 500; i++) {
+      path = join(dir, `${base}${i ? ' ' + (i + 1) : ''}.${ext}`);
+      if ((await backend.stat(path)) == null && !docs.some((d) => d.path === path)) break;
+    }
+    if (doc.path || !docs.includes(doc)) return false;
+    doc.path = path;
+    if (!(await save(doc, true))) {
+      doc.path = null;
+      return false;
+    }
+    pushRecent(settings.recentFiles, path);
+    saveSettings();
+    emit('tree');
+    emit('docs');
+    if (doc === activeDoc) applyView();
+    persistSession();
+    return true;
+  } finally {
+    materializing.delete(doc.id);
+  }
+}
+
+/** Okno ztratilo fokus nebo se zavírá: rozepsané rychlé poznámky dostanou svůj soubor. */
+export async function flushQuick(): Promise<void> {
+  if (activeDoc) activeDoc.state = view.state;
+  for (const d of [...docs]) await materialize(d);
+}
+
+export function setNotesDir(dir: string | null): void {
+  settings.notesDir = dir;
+  saveSettings();
+  if (dir && !settings.root) setRoot(dir);
+  emit('settings');
+}
+
+export async function chooseNotesDir(): Promise<void> {
+  const dir = await backend.pickFolder(settings.notesDir ?? settings.root ?? settings.lastDir);
+  if (dir) setNotesDir(dir);
+}
+
+// ───────────────────────── historie verzí ─────────────────────────
+
+const SNAP_EVERY = 5 * 60 * 1000;
+
+/** Uloží verzi do historie; bez `force` nejvýš jednou za pět minut. Stejný obsah se neukládá dvakrát. */
+export function snapshot(doc: Doc, force = false): void {
+  if (!doc.path) return;
+  const now = Date.now();
+  if (!force && now - doc.lastSnap < SNAP_EVERY) return;
+  doc.lastSnap = now;
+  void backend.historyAdd(doc.path, docText(doc).toString()).catch(() => {});
+}
+
+/** Vrátí do dokumentu starší verzi. V editoru jde o běžnou úpravu, takže ji lze vzít zpět. */
+export function restoreVersion(doc: Doc, content: string): void {
+  const text = content.replace(/\r\n?/g, '\n');
+  snapshot(doc, true);
+  if (doc === activeDoc) {
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: 0 }, scrollIntoView: true });
+    applyView();
+    view.focus();
+  } else {
+    doc.state = makeState(text, doc.kind);
+    doc.dirty = !doc.state.doc.eq(doc.saved);
+    emit('docs');
+    if (doc.dirty) void save(doc, true);
+  }
 }
 
 function isPristine(doc: Doc): boolean {
@@ -186,6 +329,8 @@ export async function openPath(path: string, opts: { line?: number; find?: strin
       const replace = activeDoc && isPristine(activeDoc) ? activeDoc : null;
       doc = createDoc(path, kindOf(path), data.content, data.mtime);
       if (replace) docs.splice(docs.indexOf(replace), 1);
+      snapshot(doc, true);
+      applyLanguage(doc);
     } catch (e) {
       if (!opts.quiet) {
         const msg = errText(e);
@@ -252,7 +397,14 @@ export async function save(doc: Doc | null = activeDoc, quiet = false): Promise<
   if (!doc) return false;
   // Rozepsaná buňka tabulky se nejdřív zapíše do textu.
   if (doc === activeDoc) commitTableEdit();
-  if (!doc.path) return saveAs(doc);
+  if (!doc.path) {
+    if (doc.quick && settings.notesDir && docText(doc).sliceString(0, 400).trim()) {
+      const ok = await materialize(doc);
+      if (ok && !quiet) toast(t('toast.saved'));
+      if (ok || doc.path) return ok;
+    }
+    return saveAs(doc);
+  }
   clearTimeout(autosaveTimers.get(doc.id));
   const text = docText(doc);
   doc.saving = true;
@@ -269,6 +421,7 @@ export async function save(doc: Doc | null = activeDoc, quiet = false): Promise<
   }
   doc.saving = false;
   doc.dirty = !docText(doc).eq(doc.saved);
+  snapshot(doc);
   emit('docs');
   if (!quiet) toast(t('toast.saved'));
   return true;
@@ -279,19 +432,33 @@ export async function saveAs(doc: Doc | null = activeDoc): Promise<boolean> {
   const ext = doc.kind === 'md' ? 'md' : 'txt';
   const dir = doc.path ? dirname(doc.path) : (settings.root ?? settings.lastDir);
   const name = doc.path ? basename(doc.path) : `${displayName(doc)}.${ext}`;
-  const path = await askSavePath({ name, kind: doc.kind, dir, current: doc.path });
-  if (!path) return false;
+  const old = doc.path;
+  const inNotes = !!old && !!settings.notesDir && isInside(old, settings.notesDir);
+  const choice = await askSavePath({ name, kind: doc.kind, dir, current: old, moveDefault: inNotes });
+  if (!choice) return false;
+  const { path } = choice;
+  if (path === old) return save(doc);
 
   const other = docs.find((d) => d !== doc && d.path === path);
   if (other) docs.splice(docs.indexOf(other), 1);
   doc.path = path;
+  doc.quick = false;
+  doc.lastSnap = 0;
   if (kindOf(path) !== doc.kind) setKind(doc, kindOf(path));
   const ok = await save(doc, true);
   if (ok) {
     pushRecent(settings.recentFiles, path);
     settings.lastDir = dirname(path);
+    // Přesun: původní soubor jde do koše a historie verzí pokračuje u nového.
+    if (old && choice.move) {
+      await backend.historyMove(old, path).catch(() => {});
+      await backend.trash(old).catch(() => {});
+      settings.recentFiles = settings.recentFiles.filter((p) => p !== old);
+    }
     saveSettings();
     toast(t('toast.saved'));
+  } else {
+    doc.path = old;
   }
   emit('tree');
   emit('docs');
@@ -311,6 +478,7 @@ export function setKind(doc: Doc, kind: Kind): void {
     applyView();
     view.focus();
   }
+  applyLanguage(doc);
   emit('docs');
   emit('active');
 }
@@ -336,6 +504,8 @@ export function onEditorChange(): void {
     emit('docs');
   }
   if (dirty) scheduleAutosave(doc);
+  // Rychlá poznámka se založí na disku, jakmile je dopsaný první řádek.
+  if (doc.quick && !doc.path && view.state.doc.lines >= 2 && view.state.doc.line(1).text.trim()) void materialize(doc);
   emit('change');
   persistSession();
   if (!doc.path) refreshTitles();
@@ -361,6 +531,7 @@ async function askUnsaved(doc: Doc): Promise<'save' | 'discard' | 'cancel'> {
 
 export async function closeDoc(doc: Doc | null = activeDoc, force = false): Promise<boolean> {
   if (!doc) return false;
+  if (!force && !doc.path && doc.quick) await materialize(doc);
   if (!force && doc.dirty && !isPristine(doc)) {
     if (doc.path && settings.autosave) {
       if (!(await save(doc, true))) return false;
@@ -374,6 +545,7 @@ export async function closeDoc(doc: Doc | null = activeDoc, force = false): Prom
   clearTimeout(autosaveTimers.get(doc.id));
   const i = docs.indexOf(doc);
   if (i < 0) return true;
+  if (!force) snapshot(doc, true);
   docs.splice(i, 1);
   if (doc === activeDoc) {
     activeDoc = null;
@@ -415,7 +587,7 @@ export const persistSession = debounce(writeSession, 400);
 
 function writeSession(): void {
   const tabs: SessionTab[] = docs.map((d) =>
-    d.path ? { path: d.path } : { kind: d.kind, text: docText(d).toString() },
+    d.path ? { path: d.path } : { kind: d.kind, text: docText(d).toString(), quick: d.quick || undefined },
   );
   settings.session = { tabs, active: activeDoc ? docs.indexOf(activeDoc) : 0 };
   saveSettings(true);
@@ -428,12 +600,17 @@ export async function restoreSession(): Promise<void> {
     if (tab.path) {
       try {
         const data = await backend.readFile(tab.path);
-        restored.push(createDoc(tab.path, kindOf(tab.path), data.content, data.mtime));
+        const doc = createDoc(tab.path, kindOf(tab.path), data.content, data.mtime);
+        snapshot(doc, true);
+        applyLanguage(doc);
+        restored.push(doc);
       } catch {
         restored.push(null);
       }
     } else if (tab.text) {
-      restored.push(createDoc(null, tab.kind ?? 'md', tab.text, null, ''));
+      const doc = createDoc(null, tab.kind ?? 'md', tab.text, null, '');
+      doc.quick = !!tab.quick && !!settings.notesDir;
+      restored.push(doc);
     } else {
       restored.push(null);
     }
@@ -443,12 +620,16 @@ export async function restoreSession(): Promise<void> {
 
 /** Před zavřením okna: uloží, co jde, a zeptá se jen tehdy, kdyby se něco ztratilo. */
 export async function beforeQuit(): Promise<boolean> {
-  if (activeDoc) activeDoc.state = view.state;
+  await flushQuick();
   writeSession();
   const dirty = docs.filter((d) => d.path && d.dirty);
-  if (!dirty.length) return true;
+  if (!dirty.length) {
+    for (const d of docs) snapshot(d, true);
+    return true;
+  }
   if (settings.autosave) {
     for (const d of dirty) await save(d, true);
+    for (const d of docs) snapshot(d, true);
     return true;
   }
   const r = await modal({
@@ -564,10 +745,9 @@ export async function createFolderIn(dir: string, name: string): Promise<boolean
   return true;
 }
 
-export async function renameEntry(path: string, newName: string): Promise<boolean> {
-  if (!validName(newName) || newName === basename(path)) return false;
-  const target = join(dirname(path), newName);
-  // Rozpracované změny se nejdřív uloží, ať se přejmenuje aktuální obsah.
+/** Přejmenování i přesun jsou totéž: položka dostane novou cestu a otevřené dokumenty jdou s ní. */
+async function relocate(path: string, target: string): Promise<boolean> {
+  // Rozpracované změny se nejdřív uloží, ať se přesune aktuální obsah.
   for (const d of docs) if (d.path && isInside(d.path, path) && d.dirty) await save(d, true);
   try {
     await backend.rename(path, target);
@@ -578,18 +758,35 @@ export async function renameEntry(path: string, newName: string): Promise<boolea
   const remap = (p: string) => (isInside(p, path) ? target + p.slice(path.length) : p);
   for (const d of docs) {
     if (!d.path || !isInside(d.path, path)) continue;
+    const before = d.path;
     d.path = remap(d.path);
+    void backend.historyMove(before, d.path).catch(() => {});
     if (kindOf(d.path) !== d.kind) setKind(d, kindOf(d.path));
   }
+  if (!docs.some((d) => d.path === target)) void backend.historyMove(path, target).catch(() => {});
   settings.expanded = settings.expanded.map(remap);
   settings.recentFiles = settings.recentFiles.map(remap);
   if (settings.root && isInside(settings.root, path)) settings.root = remap(settings.root);
+  if (settings.notesDir && isInside(settings.notesDir, path)) settings.notesDir = remap(settings.notesDir);
   saveSettings();
   emit('tree');
   emit('docs');
   applyView();
   persistSession();
   return true;
+}
+
+export async function renameEntry(path: string, newName: string): Promise<boolean> {
+  if (!validName(newName) || newName === basename(path)) return false;
+  return relocate(path, join(dirname(path), newName));
+}
+
+/** Přesune soubor nebo složku do jiné složky (přetažení v postranním panelu). */
+export async function moveEntry(path: string, targetDir: string): Promise<boolean> {
+  if (dirname(path) === targetDir || isInside(targetDir, path)) return false;
+  // Cílová složka se rozbalí, ať je vidět, kam položka dopadla.
+  if (targetDir !== settings.root && !settings.expanded.includes(targetDir)) settings.expanded.push(targetDir);
+  return relocate(path, join(targetDir, basename(path)));
 }
 
 export async function trashEntry(path: string): Promise<void> {
@@ -746,7 +943,9 @@ export async function pickAndInsertImages(): Promise<void> {
 
 function renderedHtml(doc: Doc): string {
   const text = docText(doc).toString();
-  return doc.kind === 'md' ? renderMarkdown(text) : renderPlain(text);
+  if (doc.kind === 'md') return renderMarkdown(text);
+  if (isCsv(doc)) return renderCsv(text, extname(doc.path!) === 'tsv' ? '\t' : undefined, t('csv.more'));
+  return renderPlain(text);
 }
 
 export async function exportAsHtml(): Promise<void> {
@@ -760,7 +959,10 @@ export async function exportAsHtml(): Promise<void> {
   if (!path) return;
   if (!extname(path)) path += '.html';
   try {
-    await backend.writeFile(path, exportHtml(title, renderedHtml(doc), lang()));
+    const box = document.createElement('div');
+    box.innerHTML = renderedHtml(doc);
+    await highlightCodeBlocks(box);
+    await backend.writeFile(path, exportHtml(title, box.innerHTML, lang()));
     toast(t('toast.exported', { name: basename(path) }));
     emit('tree');
   } catch (e) {
@@ -770,9 +972,10 @@ export async function exportAsHtml(): Promise<void> {
 
 export function printDoc(): void {
   if (!activeDoc) return;
-  $('#print-root').innerHTML = renderedHtml(activeDoc);
-  localizeImages($('#print-root'));
-  window.print();
+  const root = $('#print-root');
+  root.innerHTML = renderedHtml(activeDoc);
+  localizeImages(root);
+  void highlightCodeBlocks(root).then(() => window.print());
 }
 
 // ───────────────────────── nativní menu ─────────────────────────
@@ -781,7 +984,7 @@ export function menuLabels(): Record<string, string> {
   const ids = [
     'new_md', 'new_txt', 'open_file', 'open_folder', 'save', 'save_as', 'export_html', 'print', 'close_tab',
     'find', 'find_in_folder', 'mode_live', 'mode_source', 'mode_read', 'cycle_mode', 'toggle_sidebar', 'zen',
-    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings', 'check_update',
+    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings', 'check_update', 'history',
   ];
   const out: Record<string, string> = {};
   for (const id of ids) out[id] = t('cmd.' + id);

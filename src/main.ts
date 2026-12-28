@@ -7,6 +7,7 @@ import { initEditor } from './editor';
 import { setImageResolver } from './livePreview';
 import { emit, settings } from './store';
 import { initChrome } from './ui/chrome';
+import { openHistory } from './ui/history';
 import { initPalette } from './ui/palette';
 import { initSidebar } from './ui/sidebar';
 import { checkForUpdate, initUpdates } from './ui/update';
@@ -58,6 +59,9 @@ async function start(): Promise<void> {
   });
 
   uiActions.checkUpdate = () => void checkForUpdate(true);
+  uiActions.history = () => void openHistory();
+  // Při odchodu z okna dostanou rozepsané rychlé poznámky svůj soubor.
+  window.addEventListener('blur', () => void app.flushQuick());
   initUpdates();
 
   await app.restoreSession();

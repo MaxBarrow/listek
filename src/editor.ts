@@ -1,7 +1,7 @@
 import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete';
 import { defaultKeymap, history, historyKeymap, indentWithTab, redo, undo } from '@codemirror/commands';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { HighlightStyle, indentOnInput, syntaxHighlighting } from '@codemirror/language';
+import { HighlightStyle, indentOnInput, LanguageDescription, syntaxHighlighting } from '@codemirror/language';
 import { languages } from '@codemirror/language-data';
 import { highlightSelectionMatches, openSearchPanel, search, searchKeymap } from '@codemirror/search';
 import { Compartment, EditorSelection, EditorState, type Extension } from '@codemirror/state';
@@ -27,6 +27,7 @@ export let view: EditorView;
 const liveComp = new Compartment();
 const phraseComp = new Compartment();
 const spellComp = new Compartment();
+const langComp = new Compartment();
 
 const highlight = HighlightStyle.define([
   { tag: t.heading, fontWeight: '700', color: 'var(--heading)' },
@@ -86,6 +87,7 @@ function extensions(kind: Kind): Extension[] {
     placeholder(tr('editor.placeholder')),
     keymap.of([...mdKeys, ...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, indentWithTab]),
     kind === 'md' ? markdown({ base: markdownLanguage, codeLanguages: languages }) : [],
+    langComp.of([]),
     liveComp.of(liveExt(kind)),
     phraseComp.of(EditorState.phrases.of(cmPhrases())),
     spellComp.of(spellAttrs()),
@@ -150,6 +152,26 @@ export function syncState(state: EditorState, kind: Kind): EditorState {
 /** Totéž pro právě zobrazený dokument, bez ztráty pozice a historie. */
 export function refreshView(kind: Kind): void {
   view.dispatch({ effects: syncEffects(kind) });
+}
+
+/** Zvýraznění syntaxe pro soubor podle jeho názvu (JSON, YAML, CSS…), nebo null. */
+export async function languageFor(path: string): Promise<Extension | null> {
+  const name = path.split(/[\\/]/).pop() ?? path;
+  const desc = LanguageDescription.matchFilename(languages, name);
+  if (!desc || desc.name === 'Markdown') return null;
+  try {
+    return await desc.load();
+  } catch {
+    return null;
+  }
+}
+
+export function withLanguage(state: EditorState, ext: Extension): EditorState {
+  return state.update({ effects: langComp.reconfigure(ext) }).state;
+}
+
+export function setViewLanguage(ext: Extension): void {
+  view.dispatch({ effects: langComp.reconfigure(ext) });
 }
 
 export function initEditor(parent: HTMLElement, h: EditorHooks): void {
