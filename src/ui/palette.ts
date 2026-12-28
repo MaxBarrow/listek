@@ -232,7 +232,13 @@ function openSettings(): void {
       t('set.spellcheck.sub'),
     ),
     row(t('set.toolbar'), toggle(settings.toolbar, (v) => (settings.toolbar = v))),
-    h('div.set-version', null, 'Lístek · ' + t('app.version', { v: appVersion })),
+    row(t('set.auto_update'), toggle(settings.autoUpdate, (v) => (settings.autoUpdate = v)), t('set.auto_update.sub')),
+    h(
+      'div.set-version',
+      null,
+      h('span', null, 'Lístek · ' + t('app.version', { v: appVersion })),
+      h('button.btn', { onclick: () => run('check_update') }, t('cmd.check_update')),
+    ),
   );
 
   void modal({ title: t('set.title'), body, wide: true, buttons: [{ label: t('set.done'), value: 'ok', kind: 'primary' }] });

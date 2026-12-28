@@ -786,7 +786,7 @@ export function menuLabels(): Record<string, string> {
   const ids = [
     'new_md', 'new_txt', 'open_file', 'open_folder', 'save', 'save_as', 'export_html', 'print', 'close_tab',
     'find', 'find_in_folder', 'mode_live', 'mode_source', 'mode_read', 'cycle_mode', 'toggle_sidebar', 'zen',
-    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings',
+    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings', 'check_update',
   ];
   const out: Record<string, string> = {};
   for (const id of ids) out[id] = t('cmd.' + id);

@@ -19,6 +19,7 @@ export interface Settings {
   autosave: boolean;
   spellcheck: boolean;
   toolbar: boolean;
+  autoUpdate: boolean;
   defaultKind: Kind;
   mode: Mode;
   sidebar: boolean;
@@ -43,6 +44,7 @@ const defaults: Settings = {
   autosave: true,
   spellcheck: false,
   toolbar: true,
+  autoUpdate: true,
   defaultKind: 'md',
   mode: 'live',
   sidebar: true,
@@ -125,7 +127,9 @@ export function keyLabel(combo: string): string {
 declare const __APP_VERSION__: string;
 
 /** Verze pro zobrazení: technické 0.2.0 se ukazuje jako „0.02“. */
-export const appVersion = (() => {
-  const [major, minor] = __APP_VERSION__.split('.').map(Number);
-  return `${major}.${String(minor).padStart(2, '0')}`;
-})();
+export function displayVersion(semver: string): string {
+  const [major, minor] = semver.replace(/^v/, '').split('.').map(Number);
+  return `${major}.${String(minor || 0).padStart(2, '0')}`;
+}
+
+export const appVersion = displayVersion(__APP_VERSION__);

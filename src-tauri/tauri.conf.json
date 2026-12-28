@@ -24,7 +24,9 @@
     "security": {
       "assetProtocol": {
         "enable": true,
-        "scope": ["**"]
+        "scope": [
+          "**"
+        ]
       },
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https: asset: http://asset.localhost; connect-src 'self' ipc: http://ipc.localhost"
     }
@@ -47,19 +49,37 @@
     },
     "fileAssociations": [
       {
-        "ext": ["md", "markdown", "mdown", "mkd"],
+        "ext": [
+          "md",
+          "markdown",
+          "mdown",
+          "mkd"
+        ],
         "name": "Markdown",
         "description": "Markdown dokument",
         "role": "Editor",
         "mimeType": "text/markdown"
       },
       {
-        "ext": ["txt", "text", "log"],
+        "ext": [
+          "txt",
+          "text",
+          "log"
+        ],
         "name": "Text",
         "description": "Textový soubor",
         "role": "Editor",
         "mimeType": "text/plain"
       }
-    ]
+    ],
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgyNjg4QTIxRjIwQjJCNTMKUldSVEt3dnlJWXBvZ3BOeVFDaVE0dC8xbGJBVmUrY0Zkd2RDOURnV2RHYVZYRVM4ZXl0TTJRMksK",
+      "endpoints": [
+        "https://github.com/MaxBarrow/listek/releases/latest/download/latest.json"
+      ]
+    }
   }
 }

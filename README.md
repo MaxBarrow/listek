@@ -17,8 +17,11 @@ Aplikace je postavená na [Tauri](https://tauri.app) (Rust + systémový WebView
 - **Hledání ve složce** (`⇧⌘F`) napříč všemi textovými soubory, **najít a nahradit** v dokumentu (`⌘F`)
 - **Osnova** dokumentu podle nadpisů
 - Panel nástrojů a zkratky: tučně `⌘B`, kurzíva `⌘I`, odkaz `⌘K`, nadpisy `⌘1`–`⌘6`, seznamy, úkoly, citace, tabulka, blok kódu
-- **Tabulky**: v režimu Živě se vykreslují jako skutečné tabulky; klepnutím do buňky se přepnou do úprav
+- **Tabulky**: v režimu Živě se vykreslují jako skutečné tabulky
 - **Vkládání formátovaného textu**: obsah zkopírovaný z webu, Poznámek, Wordu nebo tabulkového editoru se při vložení převede na Markdown (nadpisy, seznamy, odkazy, tabulky); jedno `⌘Z` vrátí prostý text
+- **Úprava tabulek přímo v buňkách**: klepnutím do buňky se píše, `Tab` a `Enter` přecházejí mezi buňkami, pravé tlačítko přidává a maže řádky a sloupce a nastavuje zarovnání
+- **Obrázky**: zobrazují se v režimu Živě i při čtení; jdou vložit ze schránky, přetažením do okna nebo tlačítkem a uloží se do složky `assets` vedle poznámky
+- **Automatické aktualizace**: Lístek při spuštění zjistí, jestli vyšla nová verze, a nabídne její instalaci
 - Chytré drobnosti: pokračování seznamů po Enteru, zaškrtávání úkolů klepnutím, vložení adresy přes vybraný text z něj udělá odkaz, `⌘`+klepnutí odkaz otevře
 - **Soustředěné psaní** (`⇧⌘D`), světlý a tmavý vzhled, volba písma, velikosti a šířky textu
 - Počet slov, znaků a doba čtení ve stavovém řádku
@@ -79,6 +82,15 @@ npm run bump
 ```
 
 Technicky je verze zapsaná jako `0.2.0`, zobrazuje se jako `0.02`.
+
+## Vydání nové verze
+
+1. `npm run bump` a commit do `main`.
+2. Tag se stejným číslem, např. `git tag v0.3.0 && git push origin v0.3.0`.
+
+GitHub sestaví aplikaci a zveřejní vydání se souborem `latest.json`. Nainstalovaný Lístek si podle něj novou verzi najde sám.
+
+Aktualizační balíčky jsou podepsané. Soukromý klíč je uložený jen v nastavení repozitáře jako secret `TAURI_SIGNING_PRIVATE_KEY`, veřejný klíč je v `src-tauri/tauri.conf.json`. Bez secretu se sestaví běžný instalátor bez podpory aktualizací. Repozitář musí být veřejný, jinak si aplikace vydání nestáhne.
 
 ## Struktura
 

@@ -254,6 +254,12 @@ fn home_dir(app: AppHandle) -> Option<String> {
     app.path().home_dir().ok().map(|p| p.to_string_lossy().to_string())
 }
 
+/// Restart po instalaci aktualizace.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 #[tauri::command]
 fn take_pending(pending: State<Pending>) -> Vec<String> {
     std::mem::take(&mut *pending.0.lock().unwrap())
@@ -320,6 +326,7 @@ fn build_menu(app: &AppHandle, labels: &HashMap<String, String>) -> tauri::Resul
             ..Default::default()
         };
         app_menu.append(&PredefinedMenuItem::about(app, Some(&t("about")), Some(about))?)?;
+        app_menu.append(&item("check_update", None)?)?;
         app_menu.append(&sep()?)?;
         app_menu.append(&item("settings", Some("CmdOrCtrl+,"))?)?;
         app_menu.append(&sep()?)?;
@@ -336,6 +343,7 @@ fn build_menu(app: &AppHandle, labels: &HashMap<String, String>) -> tauri::Resul
     {
         file.append(&sep()?)?;
         file.append(&item("settings", Some("CmdOrCtrl+,"))?)?;
+        file.append(&item("check_update", None)?)?;
         file.append(&PredefinedMenuItem::quit(app, Some(&t("quit")))?)?;
     }
 
@@ -407,6 +415,11 @@ pub fn run() {
         }));
     }
 
+    #[cfg(desktop)]
+    {
+        builder = builder.plugin(tauri_plugin_updater::Builder::new().build());
+    }
+
     let app = builder
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
@@ -437,6 +450,7 @@ pub fn run() {
             search,
             home_dir,
             take_pending,
+            restart_app,
             set_menu
         ])
         .build(tauri::generate_context!())

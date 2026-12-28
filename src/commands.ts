@@ -15,9 +15,10 @@ export interface Command {
 }
 
 // Otevírání oken, která žijí v UI modulech, si tyto moduly zaregistrují samy.
-export const uiActions: { palette: () => void; settings: () => void } = {
+export const uiActions: { palette: () => void; settings: () => void; checkUpdate: () => void } = {
   palette: () => {},
   settings: () => {},
+  checkUpdate: () => {},
 };
 
 export const commands: Command[] = [
@@ -94,6 +95,7 @@ export const commands: Command[] = [
       emit('settings');
     },
   },
+  { id: 'check_update', run: () => uiActions.checkUpdate() },
   { id: 'settings', keys: 'mod+,', run: () => uiActions.settings() },
 ];
 

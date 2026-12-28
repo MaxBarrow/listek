@@ -1,7 +1,7 @@
 import './styles.css';
 import * as app from './app';
 import { backend, initBackend } from './backend';
-import { initKeyboard, run } from './commands';
+import { initKeyboard, run, uiActions } from './commands';
 import { $ } from './dom';
 import { initEditor } from './editor';
 import { setImageResolver } from './livePreview';
@@ -9,6 +9,7 @@ import { emit, settings } from './store';
 import { initChrome } from './ui/chrome';
 import { initPalette } from './ui/palette';
 import { initSidebar } from './ui/sidebar';
+import { checkForUpdate, initUpdates } from './ui/update';
 
 async function start(): Promise<void> {
   await initBackend();
@@ -55,6 +56,9 @@ async function start(): Promise<void> {
     const el = e.target as HTMLElement;
     if (!el.closest('.cm-content, input, textarea, .prose')) e.preventDefault();
   });
+
+  uiActions.checkUpdate = () => void checkForUpdate(true);
+  initUpdates();
 
   await app.restoreSession();
   await app.openExternal(await backend.takePending());

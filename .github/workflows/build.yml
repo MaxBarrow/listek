@@ -1,7 +1,7 @@
 name: Build
 
 # Každý push do main sestaví aplikaci a nabídne ji ke stažení jako artefakt.
-# Tag ve tvaru v1.2.3 navíc vytvoří koncept vydání (Release) s instalátory.
+# Tag ve tvaru v1.2.3 navíc zveřejní vydání (Release), ze kterého se aplikace sama aktualizuje.
 on:
   push:
     branches: [main]
@@ -81,15 +81,35 @@ jobs:
 
       - run: npm ci
 
+      # Balíčky pro automatické aktualizace se podepisují klíčem ze secretu
+      # TAURI_SIGNING_PRIVATE_KEY. Bez něj se sestaví jen běžný instalátor.
+      - name: Nastavení aktualizací
+        id: updater
+        shell: bash
+        env:
+          KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "Podpisový klíč není nastaven, aktualizační balíčky se nevytvoří."
+            echo "args=--config src-tauri/tauri.noupdater.conf.json" >> "$GITHUB_OUTPUT"
+          else
+            echo "args=" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Sestavení aplikace
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
-          args: ${{ matrix.args }}
+          args: ${{ matrix.args }} ${{ steps.updater.outputs.args }}
+          # Tag vX.Y.Z vydá verzi: instalátor a soubor latest.json, podle kterého se aplikace aktualizuje.
           tagName: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
           releaseName: ${{ startsWith(github.ref, 'refs/tags/v') && format('Lístek {0}', github.ref_name) || '' }}
-          releaseDraft: true
+          releaseBody: Instalátor pro macOS je soubor .dmg níže. Nainstalovaný Lístek si novou verzi nabídne sám.
+          releaseDraft: false
+          prerelease: false
 
       - uses: actions/upload-artifact@v4
         with:

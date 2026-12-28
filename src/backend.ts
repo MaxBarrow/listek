@@ -19,6 +19,13 @@ export interface SaveFilter {
   extensions: string[];
 }
 
+export interface AppUpdate {
+  /** Technická verze (např. 0.3.0). */
+  version: string;
+  /** Stáhne a nainstaluje aktualizaci; `onProgress` dostává podíl 0–1. */
+  install(onProgress: (part: number) => void): Promise<void>;
+}
+
 export interface Backend {
   isDesktop: boolean;
   pickFolder(start?: string | null): Promise<string | null>;
@@ -43,6 +50,9 @@ export interface Backend {
   listFiles(root: string): Promise<string[]>;
   search(root: string, query: string): Promise<Hit[]>;
   takePending(): Promise<string[]>;
+  /** Nová verze ke stažení, nebo null. Chyba připojení se vyhazuje. */
+  checkUpdate(): Promise<AppUpdate | null>;
+  restart(): Promise<void>;
   setMenu(labels: Record<string, string>): Promise<void>;
   setTitle(title: string): void;
   onMenu(cb: (id: string) => void): void;
@@ -110,6 +120,26 @@ async function tauriBackend(): Promise<Backend> {
     listFiles: (root) => invoke('list_files', { root }),
     search: (root, query) => invoke('search', { root, query }),
     takePending: () => invoke('take_pending'),
+    async checkUpdate() {
+      const { check } = await import('@tauri-apps/plugin-updater');
+      const update = await check();
+      if (!update) return null;
+      return {
+        version: update.version,
+        async install(onProgress) {
+          let total = 0;
+          let done = 0;
+          await update.downloadAndInstall((ev) => {
+            if (ev.event === 'Started') total = ev.data.contentLength ?? 0;
+            else if (ev.event === 'Progress') {
+              done += ev.data.chunkLength;
+              if (total) onProgress(Math.min(1, done / total));
+            } else onProgress(1);
+          });
+        },
+      };
+    },
+    restart: () => invoke('restart_app'),
     setMenu: (labels) => invoke('set_menu', { labels }),
     setTitle: (title) => void win.setTitle(title),
     onMenu: (cb) => void listen<string>('menu', (e) => cb(e.payload)),
@@ -281,6 +311,12 @@ function memoryBackend(): Backend {
     },
     async takePending() {
       return [];
+    },
+    async checkUpdate() {
+      return null;
+    },
+    async restart() {
+      location.reload();
     },
     async setMenu() {},
     setTitle(title) {
