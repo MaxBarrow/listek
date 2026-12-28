@@ -1877,7 +1877,15 @@ mark {
   gap: 6px;
   min-width: 0;
 }
+.set-folder {
+  flex: none;
+}
+.set-label {
+  flex: 1;
+  min-width: 0;
+}
 .set-folder > span {
+  flex: none;
   max-width: 150px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1962,8 +1970,22 @@ body.dragging-entry * {
   color: var(--faint);
   font-size: 12px;
 }
-.set-row select {
-  min-width: 170px;
+.dropdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 180px;
+  text-align: left;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.dropdown:hover {
+  background: var(--bg-hover);
+}
+.dropdown .icon {
+  transform: rotate(90deg);
+  color: var(--faint);
 }
 .set-range {
   display: flex;

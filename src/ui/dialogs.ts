@@ -29,6 +29,8 @@ export function modal(opts: {
     };
     const primary = opts.buttons.find((b) => b.kind === 'primary' || b.kind === 'danger');
     const onKey = (e: KeyboardEvent) => {
+      // Otevřená rozbalovací nabídka si klávesy obslouží sama.
+      if (document.querySelector('.popup')) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopPropagation();
@@ -160,13 +162,15 @@ export function popupMenu(items: MenuItem[], at: { x: number; y: number } | HTML
     const r = at.getBoundingClientRect();
     x = r.left;
     y = r.bottom + 4;
+    menu.style.minWidth = Math.max(190, r.width) + 'px';
   } else ({ x, y } = at);
   const r = menu.getBoundingClientRect();
   menu.style.left = Math.max(6, Math.min(x, innerWidth - r.width - 6)) + 'px';
   menu.style.top = Math.max(6, Math.min(y, innerHeight - r.height - 6)) + 'px';
+  // Klávesy fungují hned; klepnutí mimo se hlídá až po doběhnutí toho, které nabídku otevřelo.
+  document.addEventListener('keydown', onKey, true);
   setTimeout(() => {
     document.addEventListener('mousedown', onDown, true);
-    document.addEventListener('keydown', onKey, true);
     window.addEventListener('blur', close);
   });
 }

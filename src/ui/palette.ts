@@ -5,7 +5,7 @@ import { $, h, icon } from '../dom';
 import { languages, t } from '../i18n';
 import { basename, dirname, kindOf } from '../paths';
 import { appVersion, emit, keyLabel, saveSettings, settings } from '../store';
-import { modal } from './dialogs';
+import { modal, popupMenu } from './dialogs';
 
 interface Item {
   title: string;
@@ -148,18 +148,33 @@ function openSettings(): void {
   };
   const row = (label: string, control: HTMLElement, sub?: string) =>
     h('div.set-row', null, h('div.set-label', null, h('span', null, label), sub ? h('small', null, sub) : null), control);
+  // Vlastní rozbalovací nabídka místo systémového <select>, který se v okně aplikace na macOS neotevírá.
   const select = <T extends string | number>(value: T, options: [T, string][], set: (v: T) => void) => {
+    let current = value;
+    const label = h('span', null, options.find(([v]) => v === current)?.[1] ?? String(current));
     const el = h(
-      'select.input',
+      'button.input.dropdown',
       {
-        onchange: () => {
-          const raw = el.value;
-          set((typeof value === 'number' ? Number(raw) : raw) as T);
-          changed();
-        },
+        type: 'button',
+        'aria-haspopup': 'menu',
+        onclick: () =>
+          popupMenu(
+            options.map(([v, text]) => ({
+              label: text,
+              checked: v === current,
+              run: () => {
+                current = v;
+                label.textContent = text;
+                set(v);
+                changed();
+              },
+            })),
+            el,
+          ),
       },
-      ...options.map(([v, label]) => h('option', { value: String(v), selected: v === value }, label)),
-    ) as HTMLSelectElement;
+      label,
+      icon('chevron', 12),
+    );
     return el;
   };
   const toggle = (value: boolean, set: (v: boolean) => void) => {
