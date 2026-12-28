@@ -231,6 +231,49 @@ body.no-toolbar #toolbar {
   opacity: 0.35;
 }
 
+/* ───────── macOS: záhlaví splynuté s obsahem ───────── */
+
+#zen-drag {
+  display: none;
+}
+/* Semafor leží v levém horním rohu; přepínač panelů se vejde vedle něj jako ikony. */
+body.mac-overlay:not(.fullscreen) .side-tabs {
+  height: 40px;
+  padding: 0 8px 0 84px;
+  justify-content: flex-end;
+  align-items: center;
+}
+body.mac-overlay:not(.fullscreen) .side-tab {
+  flex: none;
+  width: 34px;
+}
+body.mac-overlay:not(.fullscreen) .side-tab span:last-child {
+  display: none;
+}
+body.mac-overlay:not(.fullscreen).no-sidebar #tabs {
+  padding-left: 84px;
+}
+body.mac-overlay:not(.fullscreen).zen #zen-drag {
+  display: block;
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 30px;
+  z-index: 5;
+}
+body.mac-overlay:not(.fullscreen).zen #stage {
+  padding-top: 26px;
+}
+body.mac-overlay.zen #editor,
+body.mac-overlay.zen #reader {
+  top: 26px;
+}
+body.mac-overlay.fullscreen.zen #editor,
+body.mac-overlay.fullscreen.zen #reader {
+  top: 0;
+}
+
 /* ───────── postranní panel ───────── */
 
 .side-tabs {
@@ -1104,6 +1147,30 @@ mark {
   vertical-align: top;
   text-indent: 0;
   cursor: pointer;
+}
+.cm-lp-imgwrap {
+  position: relative;
+}
+.cm-lp-imghandle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--accent);
+  border: 2px solid var(--bg-elev);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: nwse-resize;
+  opacity: 0;
+  transition: opacity 0.12s;
+}
+.cm-lp-imgwrap:hover .cm-lp-imghandle,
+.cm-lp-imgwrap.resizing .cm-lp-imghandle {
+  opacity: 1;
+}
+.cm-lp-imgwrap.resizing .cm-lp-img {
+  outline: 2px solid var(--accent);
 }
 .cm-lp-imgwrap.below {
   display: block;

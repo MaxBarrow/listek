@@ -472,7 +472,7 @@ function render(): void {
     );
   const scroll = side.querySelector('.tree')?.scrollTop ?? 0;
   side.replaceChildren(
-    h('div.side-tabs', null, tab('files', 'folder'), tab('outline', 'outline'), tab('search', 'search')),
+    h('div.side-tabs', { 'data-tauri-drag-region': true }, tab('files', 'folder'), tab('outline', 'outline'), tab('search', 'search')),
     h('div.side-body', null, panel === 'files' ? filesPanel() : panel === 'outline' ? outlinePanel() : searchPanel()),
   );
   const tree = side.querySelector('.tree');

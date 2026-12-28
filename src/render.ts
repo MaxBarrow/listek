@@ -7,6 +7,9 @@ import taskLists from 'markdown-it-task-lists';
 
 const mdi = new MarkdownIt({ html: true, linkify: true }).use(taskLists, { label: true });
 
+/** Parser Markdownu sdílený s exportem do PDF. */
+export const markdownParser = mdi;
+
 export function renderMarkdown(src: string): string {
   return DOMPurify.sanitize(mdi.render(src), { ADD_ATTR: ['target'] });
 }

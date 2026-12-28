@@ -970,6 +970,70 @@ export async function exportAsHtml(): Promise<void> {
   }
 }
 
+/** Načte obrázek (i z disku) a převede ho na PNG, které umí PDF vložit. */
+async function loadPdfImage(src: string): Promise<{ data: string; width: number; height: number } | null> {
+  const url = imageUrl(src);
+  if (!url) return null;
+  try {
+    const blob = url.startsWith('data:') ? await (await fetch(url)).blob() : await (await fetch(url)).blob();
+    const objectUrl = URL.createObjectURL(blob);
+    try {
+      const img = new Image();
+      await new Promise<void>((resolve, reject) => {
+        img.onload = () => resolve();
+        img.onerror = () => reject(new Error('image'));
+        img.src = objectUrl;
+      });
+      const scale = Math.min(1, 1800 / Math.max(img.naturalWidth, 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(img.naturalWidth * scale));
+      canvas.height = Math.max(1, Math.round(img.naturalHeight * scale));
+      canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return { data: canvas.toDataURL('image/png'), width: img.naturalWidth, height: img.naturalHeight };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  } catch {
+    return null;
+  }
+}
+
+export async function exportAsPdf(): Promise<void> {
+  const doc = activeDoc;
+  if (!doc) return;
+  if (doc === activeDoc) commitTableEdit();
+  const title = doc.path ? stem(doc.path) : displayName(doc);
+  const dir = doc.path ? dirname(doc.path) : (settings.root ?? settings.lastDir);
+  let path = await backend.pickSave(dir ? join(dir, title + '.pdf') : title + '.pdf', [{ name: 'PDF', extensions: ['pdf'] }]);
+  if (!path) return;
+  if (!extname(path)) path += '.pdf';
+  try {
+    toast(t('toast.pdf_working'));
+    const { makePdf, imageSources } = await import('./pdf');
+    const text = docText(doc).toString();
+    let data: string;
+    if (doc.kind === 'md') {
+      const images = new Map<string, { data: string; width: number; height: number }>();
+      await Promise.all(
+        imageSources(text).map(async (src) => {
+          const img = await loadPdfImage(src);
+          if (img) images.set(src, img);
+        }),
+      );
+      data = await makePdf(title, { type: 'md', text, images });
+    } else if (isCsv(doc)) {
+      data = await makePdf(title, { type: 'csv', text, delimiter: extname(doc.path!) === 'tsv' ? '\t' : undefined });
+    } else {
+      data = await makePdf(title, { type: 'txt', text });
+    }
+    await backend.writeBase64(path, data, true);
+    toast(t('toast.exported', { name: basename(path) }));
+    emit('tree');
+  } catch (e) {
+    toast(t('toast.err.write', { msg: errText(e) }), 'error');
+  }
+}
+
 export function printDoc(): void {
   if (!activeDoc) return;
   const root = $('#print-root');
@@ -984,7 +1048,7 @@ export function menuLabels(): Record<string, string> {
   const ids = [
     'new_md', 'new_txt', 'open_file', 'open_folder', 'save', 'save_as', 'export_html', 'print', 'close_tab',
     'find', 'find_in_folder', 'mode_live', 'mode_source', 'mode_read', 'cycle_mode', 'toggle_sidebar', 'zen',
-    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings', 'check_update', 'history',
+    'zoom_in', 'zoom_out', 'zoom_reset', 'palette', 'settings', 'check_update', 'history', 'export_pdf',
   ];
   const out: Record<string, string> = {};
   for (const id of ids) out[id] = t('cmd.' + id);

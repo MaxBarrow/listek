@@ -171,16 +171,20 @@ function build(view: EditorView): DecorationSet {
           case 'Image': {
             const url = node.getChild('URL');
             if (!url) return;
-            const src = resolveImage(state.sliceDoc(url.from, url.to));
-            if (!src) return;
             const marks = node.getChildren('LinkMark');
             const alt = marks.length >= 2 ? state.sliceDoc(marks[0].to, marks[1].from) : '';
-            if (touches(ref.from, ref.to)) {
-              // Při úpravách zůstává zápis viditelný a obrázek se ukáže pod ním.
-              out.push(Decoration.widget({ widget: new ImageWidget(src, alt, true), side: 1 }).range(ref.to));
-            } else {
-              out.push(Decoration.replace({ widget: new ImageWidget(src, alt, false) }).range(ref.from, ref.to));
-            }
+            image(ref.from, ref.to, state.sliceDoc(url.from, url.to), alt, null);
+            return false;
+          }
+
+          // Obrázek zapsaný jako <img …> (tak se ukládá nastavená šířka).
+          case 'HTMLTag':
+          case 'HTMLBlock': {
+            const text = state.sliceDoc(ref.from, ref.to);
+            const tag = parseImgTag(text);
+            if (!tag) return;
+            const lead = text.length - text.trimStart().length;
+            image(ref.from + lead, ref.from + lead + text.trim().length, tag.src, tag.alt, tag.width);
             return false;
           }
 
@@ -227,6 +231,18 @@ function build(view: EditorView): DecorationSet {
         }
       },
     });
+  }
+
+  function image(from: number, to: number, url: string, alt: string, width: number | null) {
+    const src = resolveImage(url);
+    if (!src) return;
+    const source = state.sliceDoc(from, to);
+    if (touches(from, to)) {
+      // Při úpravách zůstává zápis viditelný a obrázek se ukáže pod ním.
+      out.push(Decoration.widget({ widget: new ImageWidget(src, url, alt, width, source, true), side: 1 }).range(to));
+    } else {
+      out.push(Decoration.replace({ widget: new ImageWidget(src, url, alt, width, source, false) }).range(from, to));
+    }
   }
 
   function listItem(item: SyntaxNode) {
@@ -513,16 +529,37 @@ export function setImageResolver(fn: (url: string) => string | null): void {
   resolveImage = fn;
 }
 
+/** Rozebere samostatnou značku <img …>; cokoli jiného vrací null. */
+function parseImgTag(text: string): { src: string; alt: string; width: number | null } | null {
+  const m = /^\s*<img\b([^<>]*?)\/?>\s*$/i.exec(text);
+  if (!m) return null;
+  const attr = (name: string) => new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, 'i').exec(m[1]);
+  const pick = (name: string) => {
+    const a = attr(name);
+    return a ? (a[1] ?? a[2] ?? a[3] ?? '') : '';
+  };
+  const src = pick('src');
+  if (!src) return null;
+  const width = parseInt(pick('width'), 10);
+  const unescape = (v: string) => v.replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+  return { src: unescape(src), alt: unescape(pick('alt')), width: Number.isFinite(width) && width > 0 ? width : null };
+}
+
+const attrEscape = (v: string) => v.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+
 class ImageWidget extends WidgetType {
   constructor(
     readonly src: string,
+    readonly url: string,
     readonly alt: string,
+    readonly width: number | null,
+    readonly source: string,
     readonly below: boolean,
   ) {
     super();
   }
   eq(other: ImageWidget) {
-    return other.src === this.src && other.alt === this.alt && other.below === this.below;
+    return other.src === this.src && other.source === this.source && other.below === this.below;
   }
   toDOM(view: EditorView) {
     const wrap = document.createElement('span');
@@ -532,17 +569,58 @@ class ImageWidget extends WidgetType {
     img.alt = this.alt;
     img.title = this.alt;
     img.draggable = false;
+    if (this.width) img.style.width = this.width + 'px';
     img.onerror = () => {
       wrap.classList.add('missing');
       wrap.textContent = this.alt || t('img.missing');
     };
     img.src = this.src;
+    if (this.below) return wrap;
+
     // Klepnutí na obrázek ukáže jeho zápis v Markdownu.
     wrap.onmousedown = (e) => {
-      if (this.below) return;
       e.preventDefault();
-      view.dispatch({ selection: { anchor: view.posAtDOM(wrap) + 2 } });
+      view.dispatch({ selection: { anchor: view.posAtDOM(wrap) + 1 } });
       view.focus();
+    };
+
+    const rewrite = (text: string) => {
+      const from = view.posAtDOM(wrap);
+      if (view.state.sliceDoc(from, from + this.source.length) !== this.source || text === this.source) return;
+      view.dispatch({ changes: { from, to: from + this.source.length, insert: text }, userEvent: 'input.image' });
+    };
+
+    // Úchyt v rohu mění šířku; ta se uloží jako <img … width="…">, čemuž rozumí každý Markdown.
+    const handle = wrap.appendChild(document.createElement('span'));
+    handle.className = 'cm-lp-imghandle';
+    handle.title = t('img.resize');
+    handle.onmousedown = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const startX = e.clientX;
+      const startW = img.getBoundingClientRect().width;
+      const max = view.contentDOM.getBoundingClientRect().width - 80;
+      let width = startW;
+      wrap.classList.add('resizing');
+      const move = (ev: MouseEvent) => {
+        width = Math.round(Math.max(40, Math.min(max, startW + ev.clientX - startX)));
+        img.style.width = width + 'px';
+      };
+      const up = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', up);
+        wrap.classList.remove('resizing');
+        if (Math.abs(width - startW) < 2) return;
+        rewrite(`<img src="${attrEscape(this.url)}" alt="${attrEscape(this.alt)}" width="${width}">`);
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', up);
+    };
+    // Dvojklik na úchyt vrátí původní velikost a běžný zápis obrázku.
+    handle.ondblclick = (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      rewrite(`![${this.alt}](${this.url})`);
     };
     return wrap;
   }

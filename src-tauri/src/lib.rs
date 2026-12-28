@@ -159,12 +159,12 @@ async fn rename_path(from: String, to: String) -> Result<(), String> {
 
 /// Zapíše binární soubor (např. obrázek vložený ze schránky); data přicházejí jako base64.
 #[tauri::command]
-async fn write_base64(path: String, data: String) -> Result<(), String> {
+async fn write_base64(path: String, data: String, overwrite: Option<bool>) -> Result<(), String> {
     use base64::Engine;
     let bytes = base64::engine::general_purpose::STANDARD
         .decode(data.as_bytes())
         .map_err(err)?;
-    if Path::new(&path).exists() {
+    if Path::new(&path).exists() && !overwrite.unwrap_or(false) {
         return Err("exists".into());
     }
     fs::write(&path, bytes).map_err(err)
@@ -371,6 +371,7 @@ fn build_menu(app: &AppHandle, labels: &HashMap<String, String>) -> tauri::Resul
     file.append(&item("save_as", Some("CmdOrCtrl+Shift+S"))?)?;
     file.append(&item("history", None)?)?;
     file.append(&sep()?)?;
+    file.append(&item("export_pdf", None)?)?;
     file.append(&item("export_html", None)?)?;
     file.append(&item("print", Some("CmdOrCtrl+Shift+P"))?)?;
     file.append(&sep()?)?;

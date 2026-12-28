@@ -87,7 +87,7 @@ function renderTabs(): void {
   });
   bar.replaceChildren(
     h('button.icon-btn.sidebar-toggle', { title: tip(t('tb.sidebar'), keysOf('toggle_sidebar')), onclick: () => run('toggle_sidebar') }, icon('sidebar', 17)),
-    h('div.tab-list', null, ...tabs),
+    h('div.tab-list', { 'data-tauri-drag-region': true }, ...tabs),
     h(
       'button.icon-btn.new-tab',
       {
@@ -106,7 +106,7 @@ function renderTabs(): void {
       },
       icon('plus', 17),
     ),
-    h('span.spacer'),
+    h('span.spacer', { 'data-tauri-drag-region': true }),
     h('button.icon-btn', { title: tip(t('cmd.palette'), keysOf('palette')), onclick: () => run('palette') }, icon('search', 16)),
     h('button.icon-btn', { title: tip(t('cmd.settings'), keysOf('settings')), onclick: () => run('settings') }, icon('settings', 16)),
   );

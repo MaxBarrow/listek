@@ -47,7 +47,7 @@ export interface Backend {
   createDir(path: string): Promise<void>;
   rename(from: string, to: string): Promise<void>;
   trash(path: string): Promise<void>;
-  writeBase64(path: string, data: string): Promise<void>;
+  writeBase64(path: string, data: string, overwrite?: boolean): Promise<void>;
   copyFile(from: string, to: string): Promise<void>;
   /** Adresa, pod kterou okno aplikace zobrazí soubor z disku (obrázky). */
   fileUrl(path: string): string;
@@ -70,6 +70,8 @@ export interface Backend {
   onOpenFiles(cb: () => void): void;
   onDrop(cb: (paths: string[]) => void): void;
   onCloseRequested(cb: () => Promise<boolean>): void;
+  /** Hlásí přechod do režimu celé obrazovky a zpět. */
+  onFullscreen(cb: (on: boolean) => void): void;
 }
 
 export const IMAGE_EXT = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'avif', 'bmp', 'heic', 'tiff'];
@@ -123,7 +125,7 @@ async function tauriBackend(): Promise<Backend> {
     createDir: (path) => invoke('create_dir', { path }),
     rename: (from, to) => invoke('rename_path', { from, to }),
     trash: (path) => invoke('trash_path', { path }),
-    writeBase64: (path, data) => invoke('write_base64', { path, data }),
+    writeBase64: (path, data, overwrite = false) => invoke('write_base64', { path, data, overwrite }),
     copyFile: (from, to) => invoke('copy_file', { from, to }),
     fileUrl: (path) => convertFileSrc(path),
     reveal: (path) => invoke('reveal', { path }),
@@ -164,6 +166,11 @@ async function tauriBackend(): Promise<Backend> {
       void getCurrentWebview().onDragDropEvent((e) => {
         if (e.payload.type === 'drop') cb(e.payload.paths);
       }),
+    onFullscreen: (cb) => {
+      const report = () => void win.isFullscreen().then(cb, () => {});
+      report();
+      void win.onResized(report);
+    },
     onCloseRequested: (cb) =>
       void win.onCloseRequested(async (event) => {
         event.preventDefault();
@@ -301,8 +308,8 @@ function memoryBackend(): Backend {
       for (const f of Object.keys(files)) if (isInside(f, path)) delete files[f];
       persist();
     },
-    async writeBase64(path, data) {
-      if (files[path]) throw 'exists';
+    async writeBase64(path, data, overwrite = false) {
+      if (files[path] && !overwrite) throw 'exists';
       const type = /\.svg$/i.test(path) ? 'image/svg+xml' : 'image/' + (path.split('.').pop() ?? 'png');
       files[path] = { content: `data:${type};base64,${data}`, mtime: Date.now() };
       persist();
@@ -374,6 +381,7 @@ function memoryBackend(): Backend {
     onCloseRequested(cb) {
       closeCbs.push(cb);
     },
+    onFullscreen() {},
   };
 }
 

@@ -63,6 +63,7 @@ export const commands: Command[] = [
   { id: 'zoom_reset', keys: 'mod+0', run: () => app.zoom(0) },
   { id: 'next_tab', keys: 'ctrl+tab', run: () => app.stepTab(1) },
   { id: 'prev_tab', keys: 'ctrl+shift+tab', run: () => app.stepTab(-1) },
+  { id: 'export_pdf', needsDoc: true, run: () => void app.exportAsPdf() },
   { id: 'export_html', needsDoc: true, run: () => void app.exportAsHtml() },
   { id: 'print', keys: 'mod+shift+p', needsDoc: true, run: () => app.printDoc() },
   {

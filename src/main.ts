@@ -5,7 +5,7 @@ import { initKeyboard, run, uiActions } from './commands';
 import { $ } from './dom';
 import { initEditor } from './editor';
 import { setImageResolver } from './livePreview';
-import { emit, settings } from './store';
+import { emit, isMac, settings } from './store';
 import { initChrome } from './ui/chrome';
 import { openHistory } from './ui/history';
 import { initPalette } from './ui/palette';
@@ -17,6 +17,11 @@ async function start(): Promise<void> {
   app.applyTheme();
   app.applyLook();
   document.body.classList.toggle('desktop', backend.isDesktop);
+  // macOS: záhlaví okna splývá s obsahem, semafor leží přes levý horní roh.
+  if (backend.isDesktop && isMac) {
+    document.body.classList.add('mac-overlay');
+    backend.onFullscreen((on) => document.body.classList.toggle('fullscreen', on));
+  }
 
   initEditor($('#editor'), {
     onChange: app.onEditorChange,

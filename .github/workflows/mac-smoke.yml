@@ -1,0 +1,44 @@
+name: Mac smoke test
+
+# Spustí sestavenou aplikaci na macOS, ověří, že běží, a do logu uloží zmenšený snímek obrazovky.
+# Spouští se ručně nebo pushem do větve debug/**.
+on:
+  workflow_dispatch:
+  push:
+    branches: ['debug/**']
+
+jobs:
+  smoke:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Sestavení
+        run: npx tauri build --bundles app --config src-tauri/tauri.noupdater.conf.json
+      - name: Spuštění a snímek
+        run: |
+          APP=src-tauri/target/release/bundle/macos/Listek.app
+          mkdir -p out notes/Projekty
+          printf '# Zkušební poznámka\n\nText s **tučným** slovem.\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n\n- [ ] úkol\n' > notes/Test.md
+          printf '# Plán\n' > notes/Projekty/Plan.md
+          defaults write -g AppleLanguages -array cs-CZ
+          open -n "$APP" --args "$PWD/notes/Test.md"
+          sleep 25
+          echo "=== procesy"; pgrep -il listek || echo "PROCES NEBĚŽÍ"
+          screencapture -x out/screen.png || true
+          sips -Z 1300 -s format jpeg -s formatOptions 55 out/screen.png --out out/small.jpg >/dev/null || true
+          echo "=== JPEG-BEGIN"; base64 -i out/small.jpg | tr -d '\n'; echo; echo "=== JPEG-END"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-smoke
+          path: out
