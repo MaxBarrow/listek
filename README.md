@@ -22,6 +22,12 @@ Aplikace je postavená na [Tauri](https://tauri.app) (Rust + systémový WebView
 - **Úprava tabulek přímo v buňkách**: klepnutím do buňky se píše, `Tab` a `Enter` přecházejí mezi buňkami, pravé tlačítko přidává a maže řádky a sloupce a nastavuje zarovnání
 - **Obrázky**: zobrazují se v režimu Živě i při čtení; jdou vložit ze schránky, přetažením do okna nebo tlačítkem a uloží se do složky `assets` vedle poznámky
 - **Automatické aktualizace**: Lístek při spuštění zjistí, jestli vyšla nová verze, a nabídne její instalaci
+- **Rychlé poznámky**: po nastavení výchozí složky se nová poznámka (`⌘N`) uloží sama, pojmenovaná podle prvního řádku; přes „Uložit jako“ ji lze přesunout jinam
+- **Přesouvání souborů** mezi složkami přetažením v postranním panelu
+- **Historie verzí**: Lístek si drží starší podoby každého souboru a umí se k nim vrátit (Soubor → Historie verzí)
+- **Export do PDF** jedním příkazem, včetně tabulek a obrázků
+- **Další typy souborů**: CSV se zobrazuje jako tabulka, JSON, YAML, CSS a další se obarvují
+- **Změna velikosti obrázku** tažením za roh
 - Chytré drobnosti: pokračování seznamů po Enteru, zaškrtávání úkolů klepnutím, vložení adresy přes vybraný text z něj udělá odkaz, `⌘`+klepnutí odkaz otevře
 - **Soustředěné psaní** (`⇧⌘D`), světlý a tmavý vzhled, volba písma, velikosti a šířky textu
 - Počet slov, znaků a doba čtení ve stavovém řádku
@@ -97,6 +103,7 @@ Aktualizační balíčky jsou podepsané. Soukromý klíč je uložený jen v na
 | `src/app.ts` | dokumenty, karty, ukládání, relace, operace se soubory |
 | `src/editor.ts`, `src/livePreview.ts` | editor (CodeMirror 6) a živý náhled Markdownu |
 | `src/mdCommands.ts` | formátovací příkazy |
+| `src/table.ts`, `src/paste.ts`, `src/pdf.ts` | model tabulek, převod schránky na Markdown, export do PDF |
 | `src/commands.ts` | seznam příkazů a klávesových zkratek |
 | `src/ui/` | postranní panel, karty, panel nástrojů, paleta, nastavení, dialogy |
 | `src/locales/` | překlady |
