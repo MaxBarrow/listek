@@ -1,6 +1,6 @@
 [package]
 name = "listek"
-version = "0.3.0"
+version = "0.4.0"
 description = "Lístek – jednoduchý editor Markdownu a prostého textu"
 edition = "2021"
 

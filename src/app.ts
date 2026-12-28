@@ -9,6 +9,7 @@ import { basename, dirname, extname, isAbsolute, isInside, join, type Kind, kind
 import { exportHtml, renderMarkdown, renderPlain } from './render';
 import { emit, type Mode, pushRecent, saveSettings, type SessionTab, settings } from './store';
 import { confirmDialog, modal, toast } from './ui/dialogs';
+import { askSavePath } from './ui/saveDialog';
 
 export interface Doc {
   id: number;
@@ -278,14 +279,8 @@ export async function saveAs(doc: Doc | null = activeDoc): Promise<boolean> {
   const ext = doc.kind === 'md' ? 'md' : 'txt';
   const dir = doc.path ? dirname(doc.path) : (settings.root ?? settings.lastDir);
   const name = doc.path ? basename(doc.path) : `${displayName(doc)}.${ext}`;
-  const filters = [
-    { name: 'Markdown', extensions: ['md'] },
-    { name: 'Text', extensions: ['txt'] },
-  ];
-  if (doc.kind === 'txt') filters.reverse();
-  let path = await backend.pickSave(dir ? join(dir, name) : name, filters);
+  const path = await askSavePath({ name, kind: doc.kind, dir, current: doc.path });
   if (!path) return false;
-  if (!extname(path)) path += '.' + ext;
 
   const other = docs.find((d) => d !== doc && d.path === path);
   if (other) docs.splice(docs.indexOf(other), 1);

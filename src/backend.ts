@@ -50,6 +50,7 @@ export interface Backend {
   listFiles(root: string): Promise<string[]>;
   search(root: string, query: string): Promise<Hit[]>;
   takePending(): Promise<string[]>;
+  homeDir(): Promise<string | null>;
   /** Nová verze ke stažení, nebo null. Chyba připojení se vyhazuje. */
   checkUpdate(): Promise<AppUpdate | null>;
   restart(): Promise<void>;
@@ -120,6 +121,7 @@ async function tauriBackend(): Promise<Backend> {
     listFiles: (root) => invoke('list_files', { root }),
     search: (root, query) => invoke('search', { root, query }),
     takePending: () => invoke('take_pending'),
+    homeDir: () => invoke('home_dir'),
     async checkUpdate() {
       const { check } = await import('@tauri-apps/plugin-updater');
       const update = await check();
@@ -314,6 +316,9 @@ function memoryBackend(): Backend {
     },
     async checkUpdate() {
       return null;
+    },
+    async homeDir() {
+      return ROOT;
     },
     async restart() {
       location.reload();
