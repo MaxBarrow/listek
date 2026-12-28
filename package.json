@@ -18,6 +18,7 @@
     "@tauri-apps/cli": "^2.13.1",
     "@types/dompurify": "^3.0.5",
     "@types/markdown-it": "^14.2.0",
+    "@types/turndown": "^5.0.6",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   },
@@ -30,6 +31,7 @@
     "@codemirror/search": "^6.7.3",
     "@codemirror/state": "^6.7.6",
     "@codemirror/view": "^6.44.5",
+    "@joplin/turndown-plugin-gfm": "^1.0.73",
     "@lezer/common": "^1.5.7",
     "@lezer/highlight": "^1.2.5",
     "@lezer/markdown": "^1.8.3",
@@ -38,7 +40,8 @@
     "codemirror": "^6.0.2",
     "dompurify": "^3.5.2",
     "markdown-it": "^15.2.2",
-    "markdown-it-task-lists": "^2.1.1"
+    "markdown-it-task-lists": "^2.1.1",
+    "turndown": "^7.2.5"
   },
   "private": true,
   "type": "module"
