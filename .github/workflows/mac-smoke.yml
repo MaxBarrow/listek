@@ -35,8 +35,9 @@ jobs:
           sleep 25
           echo "=== procesy"; pgrep -il listek || echo "PROCES NEBĚŽÍ"
           screencapture -x out/screen.png || true
-          sips -Z 1300 -s format jpeg -s formatOptions 55 out/screen.png --out out/small.jpg >/dev/null || true
-          echo "=== JPEG-BEGIN"; base64 -i out/small.jpg | tr -d '\n'; echo; echo "=== JPEG-END"
+          sips -Z 1200 -s format jpeg -s formatOptions 50 out/screen.png --out out/small.jpg >/dev/null || true
+          # Log má omezenou délku řádku, proto se snímek zapisuje po částech.
+          echo "=== JPEG-BEGIN"; base64 -i out/small.jpg | tr -d '\n' | fold -w 8000; echo; echo "=== JPEG-END"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
