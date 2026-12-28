@@ -137,7 +137,20 @@ function renderToolbar(): void {
   const glyph = (text: string, cls = '') => h('span.glyph' + (cls ? '.' + cls : ''), null, text);
   const sep = () => h('span.tool-sep');
 
+  // Uložit funguje i v režimu čtení; tečka upozorní na neuložené změny nebo koncept.
+  const saveBtn = h(
+    'button.tool.save-tool',
+    {
+      title: tip(t('cmd.save'), keysOf('save')),
+      onmousedown: (e: MouseEvent) => e.preventDefault(),
+      onclick: () => run('save'),
+    },
+    icon('save', 17),
+    h('i.save-dot'),
+  );
   const left: HTMLElement[] = [
+    saveBtn,
+    sep(),
     btn('undo', t('tb.undo'), editorUndo, mod('z')),
     btn('redo', t('tb.redo'), editorRedo, keyLabel('mod+shift+z')),
   ];
@@ -199,6 +212,12 @@ function renderToolbar(): void {
   );
 
   bar.replaceChildren(h('div.tools', null, ...left), h('span.spacer'), h('div.tools', null, ...right));
+  updateSaveTool();
+}
+
+function updateSaveTool(): void {
+  const doc = app.active();
+  document.querySelector('.save-tool')?.classList.toggle('attention', !!doc && (doc.dirty || !doc.path));
 }
 
 // ───────────────────────── stavový řádek ─────────────────────────
@@ -313,6 +332,7 @@ export function initChrome(): void {
   };
   on('docs', () => {
     renderTabs();
+    updateSaveTool();
     statusLater();
   });
   on('active', all);
